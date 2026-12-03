@@ -49,7 +49,7 @@ func TestListParameters(t *testing.T) {
 			options.maxPrice == nil || *options.maxPrice != 2500 {
 			t.Errorf("unexpected numeric options: %+v", options)
 		}
-		return productPage{Products: []product{}, Page: options.page, Limit: options.limit, Total: 8}, nil
+		return productPage{Products: []ProductSummary{}, Page: options.page, Limit: options.limit, Total: 8}, nil
 	}})
 
 	response := request(t, router, "/products?q=+Neon+&platform=Steam&platform=gog&region=eu&region=GLOBAL&page=2&limit=5&min_price=100&max_price=2500", http.StatusOK)

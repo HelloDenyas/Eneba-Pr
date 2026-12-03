@@ -49,7 +49,7 @@ func TestCatalogPostgres(t *testing.T) {
 		if len(all.Products) != 40 {
 			t.Fatalf("expected 40 products, got %d", len(all.Products))
 		}
-		got := append(append([]product{}, first.Products...), second.Products...)
+		got := append(append([]ProductSummary{}, first.Products...), second.Products...)
 		for i, item := range all.Products {
 			if got[i].ID != item.ID {
 				t.Fatalf("unstable pagination at index %d", i)
