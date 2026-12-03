@@ -1,0 +1,17 @@
+# Local configuration
+.env
+.env.*
+!.env.example
+
+# Frontend
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Backend
+backend/bin/
+*.test
+coverage.out
+
+# Local assignment transcripts
+assignment-logs/
