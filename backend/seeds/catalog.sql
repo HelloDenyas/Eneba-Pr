@@ -24,7 +24,7 @@ FROM (VALUES
     ('cloudline-express-xbox-uk', 'Cloudline Express', 'xbox', 'UK', 2699, 18, true),
     ('tidal-archive-gog-global', 'Tidal Archive', 'gog', 'GLOBAL', 599, 19, false),
     ('tidal-archive-steam-eu', 'Tidal Archive', 'steam', 'EU', 549, 20, false),
-    ('paper-comets-switch-eu', 'Paper Comets', 'nintendo-switch', 'EU', 899, NULL, false),
+    ('paper-comets-switch-eu', 'Paper Comets', 'nintendo-switch', 'EU', 899, 21, false),
     ('paper-comets-steam-latam', 'Paper Comets', 'steam', 'LATAM', 399, NULL, false),
     ('obsidian-relay-playstation-global', 'Obsidian Relay', 'playstation', 'GLOBAL', 6499, NULL, false),
     ('obsidian-relay-xbox-na', 'Obsidian Relay', 'xbox', 'NA', 5999, NULL, false),
@@ -81,6 +81,17 @@ SELECT
 FROM seed_catalog_products AS variant
 JOIN games AS game ON game.name = variant.name
 ON CONFLICT (slug) DO NOTHING;
+
+-- Fill the new fixture rank on databases seeded before Paper Comets was ranked.
+UPDATE products AS product
+SET popularity_rank = fixture.popularity_rank
+FROM seed_catalog_products AS fixture
+WHERE fixture.slug = 'paper-comets-switch-eu'
+  AND product.slug = fixture.slug
+  AND product.popularity_rank IS NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM products AS ranked WHERE ranked.popularity_rank = fixture.popularity_rank
+  );
 
 INSERT INTO sellers (slug, name, rating)
 SELECT slug, name, rating
