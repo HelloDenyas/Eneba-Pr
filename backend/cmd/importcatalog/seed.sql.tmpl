@@ -1,0 +1,78 @@
+-- Generated for the Keyframe demo. Game data and artwork via IGDB.
+-- Simulated sellers, prices, keys, regions and ranks. Apply to a fresh development catalog.
+BEGIN;
+SET LOCAL standard_conforming_strings = on;
+
+CREATE TEMP TABLE demo_variants ON COMMIT DROP AS
+SELECT *
+FROM (VALUES{{range $i, $variant := .Variants}}{{if $i}},{{end}}
+    ({{sql .Slug}}, {{sql .Name}}, {{sql .Summary}}, {{sql .Cover}}, {{sql .Platform}}, {{sql .Region}}, {{.Price}}, {{.Rank}}){{end}}
+) AS variant (slug, name, description, cover_url, platform, region, base_price_cents, popularity_rank);
+
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM products AS p
+        WHERE NOT EXISTS (SELECT 1 FROM demo_variants AS v WHERE v.slug = p.slug)
+    ) THEN
+        RAISE EXCEPTION 'Reset the disposable development catalog before switching seeds';
+    END IF;
+END $$;
+
+INSERT INTO products (slug, name, description, cover_url, platform, region, popularity_rank)
+SELECT slug, name, description, cover_url, platform, region, popularity_rank FROM demo_variants
+ON CONFLICT (slug) DO UPDATE SET
+    name = EXCLUDED.name, description = EXCLUDED.description, cover_url = EXCLUDED.cover_url;
+
+CREATE TEMP TABLE demo_sellers ON COMMIT DROP AS
+SELECT *
+FROM (VALUES
+    (0, 'blue-orbit-keys', 'Blue Orbit Keys', 4.9),
+    (1, 'copper-kite-games', 'Copper Kite Games', 4.5),
+    (2, 'ember-arcade', 'Ember Arcade', 3.8),
+    (3, 'northstar-vault', 'Northstar Vault', 5.0),
+    (4, 'pixel-ferry', 'Pixel Ferry', 4.2),
+    (5, 'velvet-joystick', 'Velvet Joystick', 3.5)
+) AS fixture (slot, slug, name, rating);
+
+INSERT INTO sellers (slug, name, rating)
+SELECT slug, name, rating FROM demo_sellers
+ON CONFLICT (slug) DO NOTHING;
+
+CREATE TEMP TABLE demo_offers ON COMMIT DROP AS
+SELECT p.id AS product_id, s.id AS seller_id, v.slug AS product_slug, s.slug AS seller_slug,
+       v.base_price_cents + offer.slot * (150 + v.popularity_rank % 5 * 25) AS price_cents,
+       CASE WHEN (v.popularity_rank + offer.slot) % 3 <> 0 THEN 500 + v.popularity_rank % 6 * 150 END AS discount_cents,
+       CASE
+           WHEN v.popularity_rank % 11 = 0 OR (v.popularity_rank % 4 = 0 AND offer.slot = 0) THEN 0
+           ELSE 1 + (v.popularity_rank + offer.slot) % 4
+       END AS available_keys
+FROM demo_variants AS v
+CROSS JOIN generate_series(0, 2) AS offer(slot)
+JOIN demo_sellers AS seller ON seller.slot = (v.popularity_rank - 1 + offer.slot) % 6
+JOIN sellers AS s ON s.slug = seller.slug
+JOIN products AS p ON p.slug = v.slug;
+
+INSERT INTO offers (product_id, seller_id, price_cents, original_price_cents)
+SELECT product_id, seller_id, price_cents, price_cents + discount_cents FROM demo_offers
+ON CONFLICT (product_id, seller_id) DO NOTHING;
+
+INSERT INTO digital_keys (offer_id, code, allocated_at)
+SELECT o.id, concat('DEMO-FAKE-', fixture.product_slug, '-', fixture.seller_slug, '-', key.ordinal),
+       CASE WHEN key.ordinal = 1 THEN TIMESTAMPTZ '2026-01-01 00:00:00+00' END
+FROM demo_offers AS fixture
+JOIN offers AS o USING (product_id, seller_id)
+CROSS JOIN LATERAL generate_series(1, fixture.available_keys + 1) AS key(ordinal)
+ON CONFLICT (code) DO NOTHING;
+
+INSERT INTO banners (slug, title, subtitle, image_url, target_product_id, position)
+SELECT fixture.slug, fixture.title, fixture.subtitle, fixture.image_url, p.id, fixture.position
+FROM (VALUES{{range $i, $banner := .Banners}}{{if $i}},{{end}}
+    ({{sql .Slug}}, {{sql .Title}}, {{sql .Subtitle}}, {{sql .Image}}, {{sql .Target}}, {{.Position}}){{end}}
+) AS fixture (slug, title, subtitle, image_url, target_slug, position)
+JOIN products AS p ON p.slug = fixture.target_slug
+ON CONFLICT (slug) DO UPDATE SET
+    title = EXCLUDED.title, subtitle = EXCLUDED.subtitle,
+    image_url = EXCLUDED.image_url, target_product_id = EXCLUDED.target_product_id;
+
+COMMIT;

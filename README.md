@@ -1,72 +1,22 @@
-﻿# Eneba-inspired marketplace
+# Keyframe
 
-A marketplace foundation with a React and TypeScript frontend and a Go REST API. The landing page displays API and database connectivity. The REST API provides health and read-only catalog endpoints.
+Keyframe is an Eneba-inspired demo game marketplace. The storefront shows featured games, distinct best sellers and deals, a filterable catalog, and seller offer comparisons. Prices, regions, stock, sellers and popularity ranks are simulated.
 
-## Local setup on Windows
+## Architecture
 
-Use PowerShell with Node.js 22.15.0, npm 11.4.2, Go 1.27.4, and Docker Desktop running with Linux containers. Run the following from the repository root:
+- `frontend/` uses React, TypeScript, Vite, Tailwind CSS, React Router and TanStack Query. The storefront lives at `/`, the URL-driven catalog at `/store`, and product details at `/products/:slug`.
+- `backend/cmd/api` runs the Go API. Chi routes call feature packages in `backend/internal/`, which use pgx and parameterized SQL against PostgreSQL 17. Prices are EUR cents, and stock comes from unallocated fake keys.
+- `backend/cmd/importcatalog` is a standalone IGDB importer. It generates `backend/seeds/demo_catalog.sql` without modifying the database. The runtime API reads PostgreSQL, and browsers fetch artwork directly from the IGDB CDN.
+- `backend/migrations/` holds paired golang-migrate files. The Compose migration container runs separately from API startup.
 
-```powershell
-Copy-Item .env.example .env
-docker compose up -d --wait db
-```
+## Windows setup
 
-If your Docker installation exposes the standalone Compose command, substitute `docker-compose` for `docker compose` throughout. PostgreSQL 17 is published on local port `55432` and uses a named volume that persists across restarts.
+Use PowerShell, Docker Desktop with Linux containers, Go 1.27.4, and Node.js 22.15.0 with npm 11.4.2. If your installation provides `docker-compose` instead of `docker compose`, use the standalone command in the examples.
 
-In a PowerShell tab at the repository root, start the API:
-
-```powershell
-$config = Get-Content .env -Raw | ConvertFrom-StringData
-$env:DATABASE_URL = $config.DATABASE_URL
-$env:API_ADDR = $config.API_ADDR
-Set-Location backend
-go run ./cmd/api
-```
-
-In a second PowerShell tab at the repository root, start the frontend:
+From the repository root, create a local config if needed, migrate PostgreSQL, and seed the demo catalog.
 
 ```powershell
-Set-Location frontend
-npm.cmd ci
-npm.cmd run dev
-```
-
-Open [the frontend](http://127.0.0.1:5173). Vite reads `API_PROXY_TARGET` from the root `.env` and forwards `/api` requests to the Go server. Restart Vite and the API after changing their settings. If you change the database port or credentials, update `DATABASE_URL` to match and URL-encode any reserved characters in credentials. PostgreSQL uses the initialization credentials when it first creates the data volume. Keep local credentials in the ignored `.env` file.
-
-## Verification
-
-Run the connectivity and HTTP checks from the repository root while the services are running:
-
-```powershell
-$config = Get-Content .env -Raw | ConvertFrom-StringData
-docker compose exec -e "PGPASSWORD=$($config.POSTGRES_PASSWORD)" db psql -h 127.0.0.1 -U $config.POSTGRES_USER -d $config.POSTGRES_DB -c 'SELECT 1;'
-Invoke-RestMethod "http://$($config.API_ADDR)/api/health"
-Invoke-RestMethod http://127.0.0.1:5173/api/health
-```
-
-The API returns HTTP 200 with `{"status":"ok","database":"up"}` when PostgreSQL is reachable and HTTP 503 with `{"status":"unavailable","database":"down"}` when the ping fails or times out.
-
-```powershell
-Push-Location frontend
-npm.cmd run build
-Pop-Location
-
-Push-Location backend
-go test ./...
-Pop-Location
-```
-
-Stop the API and frontend with Ctrl+C in their respective tabs. Stop PostgreSQL with `docker compose down` from the repository root.
-
-## Catalog database
-
-Use parameterized raw SQL through pgx. Keep paired, versioned `.up.sql` and `.down.sql` files in `backend/migrations/`. Run migrations explicitly with the Compose `migrate` service, which uses the [golang-migrate CLI](https://github.com/golang-migrate/migrate).
-
-### Migrate and seed
-
-Run from the repository root in PowerShell after creating `.env`. The migration container connects to PostgreSQL at `db:5432` on the Compose network. The API still uses the host-facing `DATABASE_URL` from `.env`.
-
-```powershell
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 $config = Get-Content .env -Raw | ConvertFrom-StringData
 $migrationUrl = 'postgres://{0}:{1}@db:5432/{2}?sslmode=disable' -f (
     [Uri]::EscapeDataString($config.POSTGRES_USER)
@@ -77,102 +27,125 @@ $migrationUrl = 'postgres://{0}:{1}@db:5432/{2}?sslmode=disable' -f (
 )
 docker compose up -d --wait db
 docker compose run --rm migrate -database $migrationUrl up
+docker compose exec -T -e "PGPASSWORD=$($config.POSTGRES_PASSWORD)" db psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U $config.POSTGRES_USER -d $config.POSTGRES_DB -f /dev-seeds/demo_catalog.sql
 ```
 
-Load the optional development fixtures after migration succeeds. The seed contains fictional sellers and fake keys. Cover and banner URLs are local paths reserved for future assets. Re-running it against the same seed data leaves existing fixture rows and key allocations in place.
+In a PowerShell tab at the repository root, start the API.
 
 ```powershell
-docker compose exec -T -e "PGPASSWORD=$($config.POSTGRES_PASSWORD)" db psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U $config.POSTGRES_USER -d $config.POSTGRES_DB -f /dev-seeds/catalog.sql
+$config = Get-Content .env -Raw | ConvertFrom-StringData
+$env:DATABASE_URL = $config.DATABASE_URL
+$env:API_ADDR = $config.API_ADDR
+Set-Location backend
+go run ./cmd/api
 ```
 
-### Reset a disposable catalog database
+In a second tab at the repository root, start the frontend.
 
-The `down -all` command rolls back every applied migration and removes the entire migration-managed development schema, including tables added by future migrations and all their data. Use these commands only against a disposable development or test database with `$config` and `$migrationUrl` set as above for that database.
+```powershell
+Set-Location frontend
+npm.cmd ci
+npm.cmd run dev
+```
+
+Open [Keyframe](http://127.0.0.1:5173). Stop each local server with Ctrl+C. From the repository root, `docker compose down` stops PostgreSQL and keeps its data volume.
+
+### Environment variables
+
+| Variable | Purpose |
+| --- | --- |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Compose PostgreSQL initialization. An existing volume retains the credentials it was created with. |
+| `POSTGRES_PORT` | PostgreSQL's published host port, normally `55432`. The migration container uses `db:5432`. |
+| `DATABASE_URL` | Go API connection string on the host. Keep it aligned with the published port and URL-encode credentials. |
+| `API_ADDR` | Go API listen address, normally `127.0.0.1:8080`. |
+| `API_PROXY_TARGET` | Vite proxy target for `/api`, normally `http://127.0.0.1:8080`. |
+| `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` | Optional app credentials used only by the standalone importer. |
+
+Keep secrets in the ignored root `.env`. Restart the affected local service after changing its configuration.
+
+## Seeding and refreshes
+
+The checked-in demo seed has 15 games, 40 variants, six fictional sellers and three featured banners. It includes game summaries, cover art and curated IGDB screenshots. Applying it again updates game and banner metadata while keeping existing offers and key allocations. `backend/seeds/catalog.sql` supplies the separate fictional integration fixtures.
+
+### Import from IGDB
+
+With bare `KEY=value` entries for the Twitch application in `.env`, run this from the repository root in PowerShell.
+
+```powershell
+$localConfig = Get-Content .env -Raw | ConvertFrom-StringData
+try {
+    $env:TWITCH_CLIENT_ID = $localConfig.TWITCH_CLIENT_ID
+    $env:TWITCH_CLIENT_SECRET = $localConfig.TWITCH_CLIENT_SECRET
+    Push-Location backend
+    try {
+        go run ./cmd/importcatalog -out seeds/demo_catalog.sql
+        if ($LASTEXITCODE -ne 0) { throw 'IGDB catalog import failed' }
+    } finally { Pop-Location }
+} finally {
+    Remove-Item Env:TWITCH_CLIENT_ID, Env:TWITCH_CLIENT_SECRET -ErrorAction SilentlyContinue
+    Remove-Variable localConfig -ErrorAction SilentlyContinue
+}
+```
+
+The importer verifies platforms, keeps the full game summaries, and uses the reviewed screenshot IDs for featured games. For an unpinned banner, it tries landscape screenshots before landscape artwork. A failed import leaves the existing seed file in place. Apply the refreshed seed with the same `psql` command from setup. [IGDB API documentation](https://api-docs.igdb.com/) · [Twitch application authentication](https://dev.twitch.tv/docs/authentication/getting-tokens-oauth/#client-credentials-grant-flow)
+
+### Reset a disposable catalog
+
+Use these commands only on a disposable development or test database, with `$config` and `$migrationUrl` set as in setup. The down step deletes the migration-managed tables and their data, including tables from future migrations. It keeps the shared `pg_trgm` extension.
 
 ```powershell
 docker compose run --rm migrate -database $migrationUrl down -all
 if ($LASTEXITCODE -ne 0) { throw 'Catalog rollback failed' }
 docker compose run --rm migrate -database $migrationUrl up
 if ($LASTEXITCODE -ne 0) { throw 'Catalog migration failed' }
-docker compose exec -T -e "PGPASSWORD=$($config.POSTGRES_PASSWORD)" db psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U $config.POSTGRES_USER -d $config.POSTGRES_DB -f /dev-seeds/catalog.sql
-if ($LASTEXITCODE -ne 0) { throw 'Catalog seed failed' }
+docker compose exec -T -e "PGPASSWORD=$($config.POSTGRES_PASSWORD)" db psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U $config.POSTGRES_USER -d $config.POSTGRES_DB -f /dev-seeds/demo_catalog.sql
+if ($LASTEXITCODE -ne 0) { throw 'Demo seed failed' }
 ```
 
-The down migration leaves the `pg_trgm` extension installed so other database objects can keep using it.
+To switch to the fictional fixtures on a disposable database, use `/dev-seeds/catalog.sql` in the final command instead.
 
-### Catalog queries
+## Read-only API
 
-A product is one named game on a particular platform and in a particular region. Each seller can list one offer per product. Prices are integer EUR cents. An offer is in stock when at least one of its keys has a null `allocated_at`. A ranked product uses a positive, unique `popularity_rank`, with 1 first.
-
-Use a lateral lookup to get each product's cheapest in-stock offer. The ordered offer index supports walking prices from lowest to highest, and the partial key index supports the availability check. The offer ID breaks ties, and the left join keeps sold-out products with null offer and price values.
-
-```sql
-SELECT p.id, p.name, cheapest.offer_id, cheapest.price_cents
-FROM products AS p
-LEFT JOIN LATERAL (
-    SELECT o.id AS offer_id, o.price_cents
-    FROM offers AS o
-    WHERE o.product_id = p.id
-      AND EXISTS (
-          SELECT 1
-          FROM digital_keys AS k
-          WHERE k.offer_id = o.id AND k.allocated_at IS NULL
-      )
-    ORDER BY o.price_cents, o.id
-    LIMIT 1
-) AS cheapest ON true;
-```
-
-For homepage best sellers, filter to products with a popularity rank and an available offer, then order by `p.popularity_rank`. For future fuzzy search, the GIN index on `products.name` supports the `pg_trgm` similarity operator `%`.
-
-## Catalog API
-
-Apply the catalog migrations before calling these endpoints. They are read-only and return camelCase JSON.
-
-| Endpoint | Response |
+| Endpoint | Returns |
 | --- | --- |
-| `GET /api/products` | `{ products, page, limit, total }`, where `total` counts all matches before pagination |
-| `GET /api/products/{slug}` | Product summary, description, and `offers` with seller ID, slug, name, rating, and `availableQuantity` |
-| `GET /api/products/filters` | `{ platforms, regions }` with distinct, alphabetically sorted values |
+| `GET /api/health` | API and database connectivity. HTTP 503 when the database ping fails. |
+| `GET /api/products` | Products, page, limit and total. Supports `q`, repeatable `platform` and `region`, inclusive cent-based `min_price` and `max_price`, `sort`, `page`, and `limit`. |
+| `GET /api/products/filters` | Available platform and region values. |
+| `GET /api/products/{slug}` | Full description, best available offer and seller offers with available quantities. Missing products return HTTP 404. |
+| `GET /api/homepage/banners` | Active banners with subtitles, images and target product slugs. |
+| `GET /api/homepage/best-sellers` and `GET /api/homepage/deals` | Up to eight distinct in-stock games ranked by popularity or by the percentage saved on their cheapest available offer. |
 
-A product summary contains `id`, `slug`, `name`, `platform`, `region`, `coverUrl`, `popularityRank`, `inStock`, and `cheapestOffer`. Each offer reports `id`, `priceCents`, and `originalPriceCents`. Sold-out products have `inStock: false` and `cheapestOffer: null`. Detail offers with stock appear first, with each group ordered by price and offer ID. Empty collections are JSON arrays. Key codes are private.
-
-| List parameter | Behavior |
-| --- | --- |
-| `q` | Case-insensitive product-name search, up to 200 characters. Relevance ranks exact names before literal substrings, then fuzzy word matches. Terms shorter than three characters use exact and substring matching. |
-| `platform`, `region` | Repeat a parameter to match any of its values. When both are provided, a product must match both groups. |
-| `min_price`, `max_price` | Inclusive nonnegative integer EUR cents. Both bounds apply to the cheapest in-stock offer, and either bound excludes sold-out products. |
-| `sort` | `popularity`, `relevance`, `price_asc`, `price_desc`, or `name_asc`. The default is popularity for browsing and relevance for search. Default sorts and price sorts put sold-out products last. Explicit `sort=relevance` ranks matches across stock states. |
-| `page`, `limit` | Positive integers. Defaults are page 1 and 20 products per page. The maximum limit is 100. |
-
-Invalid list parameters or malformed slugs return HTTP 400. An unknown product slug returns HTTP 404. Requests for pages beyond the last page return an empty product array and the matching total.
+The default list page size is 20 and the maximum is 100. Sort values are `popularity`, `relevance`, `price_asc`, `price_desc`, and `name_asc`. Search matches exact titles, substrings, and, for terms of at least three characters, fuzzy matches. Sold-out products have `cheapestOffer: null`. Digital key codes stay server-side.
 
 ```powershell
 $api = 'http://127.0.0.1:8080/api'
-Invoke-RestMethod "$api/products?q=astral&platform=steam&platform=xbox&region=EU&region=NA&max_price=4000&sort=price_asc&page=1&limit=10"
-Invoke-RestMethod "$api/products/astral-cartographers-steam-global"
+Invoke-RestMethod "$api/health"
+Invoke-RestMethod "$api/products?q=elden&platform=pc&platform=playstation-5&region=GLOBAL&region=EU&max_price=5000&sort=price_asc"
+Invoke-RestMethod "$api/products/elden-ring-pc-global"
 Invoke-RestMethod "$api/products/filters"
-```
-
-### Homepage collections
-
-Each endpoint returns a JSON array, including `[]` when no rows qualify. These endpoints take no query parameters. Best sellers and deals group game names case-insensitively before sorting and limiting the results.
-
-| Endpoint | Response |
-| --- | --- |
-| `GET /api/homepage/banners` | Active banners ordered by position. Each includes `id`, `slug`, `title`, `subtitle`, `imageUrl`, `targetProductSlug`, and `position`. Start times are inclusive, end times are exclusive, and a missing time leaves that end of the schedule open. |
-| `GET /api/homepage/best-sellers` | Up to 8 distinct games. Each game is represented by its highest-ranked in-stock variant, with the lowest popularity rank first. |
-| `GET /api/homepage/deals` | Up to 8 distinct games. Each game is represented by the variant with the largest percentage discount on its cheapest in-stock offer. Savings are ordered by `(originalPriceCents - priceCents) / originalPriceCents` descending, with product ID ascending for ties. |
-
-```powershell
 Invoke-RestMethod "$api/homepage/banners"
 Invoke-RestMethod "$api/homepage/best-sellers"
 Invoke-RestMethod "$api/homepage/deals"
 ```
 
+## Verification
+
+Run the build and Go tests from the repository root. The importer tests mock Twitch and IGDB responses.
+
+```powershell
+Push-Location frontend
+npm.cmd run build
+Pop-Location
+
+Push-Location backend
+go test ./...
+go vet ./...
+Pop-Location
+```
+
 ### PostgreSQL integration tests
 
-Run the following from the repository root in a fresh PowerShell tab. The disposable Compose project gets its own database volume and a randomly assigned host port. The catalog and homepage tests use the development seed and temporarily allocate fixture keys to verify live pricing.
+Run the following from the repository root in a fresh PowerShell tab. The disposable Compose project gets its own database volume and a randomly assigned host port. The catalog and homepage tests use the fictional test seed and temporarily allocate fixture keys to verify live pricing. Importer tests use mocked HTTP responses.
 
 ```powershell
 $testCompose = @('--env-file', '.env.example', '--project-name', ('eneba-catalog-api-test-' + [Guid]::NewGuid().ToString('N').Substring(0, 10)))
@@ -203,11 +176,15 @@ try {
 }
 ```
 
-Without `CATALOG_TEST_DATABASE_URL`, `go test ./...` runs the handler tests and skips the PostgreSQL integration test.
+Without `CATALOG_TEST_DATABASE_URL`, `go test ./...` runs the handler and mocked importer tests and skips the PostgreSQL integration tests.
+
+## Attribution and limitations
+
+Game metadata and artwork are attributed to [IGDB](https://www.igdb.com/). Artwork depends on CDN availability, with local CSS fallbacks. Keyframe is a read-only demo. Authentication, cart, checkout and key redemption are outside its current scope.
 
 ## AI conversation logs for submission
 
 Keep a complete transcript of each assignment chat. In Codex Desktop, look for **Copy conversation** or **Copy as Markdown** in the chat menu after the final response, then save the copied transcript under the ignored `assignment-logs/` directory or another private location. If the menu entry is unavailable and the same session appears in Codex CLI, resume it with `codex resume` and run `/export`. [Codex CLI export instructions](https://learn.chatgpt.com/docs/developer-commands?surface=cli)
 
-For eligible ChatGPT accounts, use **Settings ā†’ Data Controls ā†’ Export Data** and verify that the downloaded archive contains the relevant chat. If an export is unavailable, copy the full visible conversation, including prompts and replies, into a local file before submission. Open the saved file and check that it includes the first prompt and the last reply. [ChatGPT data export instructions](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data)
+For eligible ChatGPT accounts, use **Settings → Data Controls → Export Data** and verify that the downloaded archive contains the relevant chat. If an export is unavailable, copy the full visible conversation, including prompts and replies, into a local file before submission. Open the saved file and check that it includes the first prompt and the last reply. [ChatGPT data export instructions](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data)
 

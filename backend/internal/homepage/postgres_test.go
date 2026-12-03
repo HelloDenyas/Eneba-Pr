@@ -78,6 +78,12 @@ WHERE p.slug = 'astral-cartographers-steam-global'
 	})
 
 	t.Run("best sellers ranking and stock", func(t *testing.T) {
+		seeded := homepageJSON[catalog.ProductSummary](t, router, "best-sellers")
+		if len(seeded) != 8 || seeded[7].Slug != "paper-comets-switch-eu" || !seeded[7].InStock {
+			t.Fatalf("expected eight seeded games ending with Paper Comets, got %+v", seeded)
+		}
+		// Free the final collection position for the variant fallback fixtures.
+		exec(t, "UPDATE products SET popularity_rank = NULL WHERE slug = 'paper-comets-switch-eu'")
 		exec(t, `
 INSERT INTO products (slug, name, platform, region, description, cover_url, popularity_rank)
 VALUES
