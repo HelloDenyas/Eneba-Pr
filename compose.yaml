@@ -9,11 +9,22 @@ services:
       - "127.0.0.1:${POSTGRES_PORT:-55432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./backend/seeds:/dev-seeds:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
       timeout: 3s
       retries: 10
+
+  migrate:
+    image: migrate/migrate:v4.19.1
+    profiles: [tools]
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["migrate", "-path", "/migrations"]
+    volumes:
+      - ./backend/migrations:/migrations:ro
 
 volumes:
   postgres_data:

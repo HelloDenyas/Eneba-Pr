@@ -58,9 +58,72 @@ Pop-Location
 
 Stop the API and frontend with Ctrl+C in their respective tabs. Stop PostgreSQL with `docker compose down` from the repository root.
 
-## Database changes
+## Catalog database
 
-Use parameterized raw SQL through pgx. When the first schema change is needed, add paired `.up.sql` and `.down.sql` files in `backend/migrations/` and apply them with the [golang-migrate CLI](https://github.com/golang-migrate/migrate). Run migrations explicitly as a separate step from API startup.
+Use parameterized raw SQL through pgx. Keep paired, versioned `.up.sql` and `.down.sql` files in `backend/migrations/`. Run migrations explicitly with the Compose `migrate` service, which uses the [golang-migrate CLI](https://github.com/golang-migrate/migrate).
+
+### Migrate and seed
+
+Run from the repository root in PowerShell after creating `.env`. The migration container connects to PostgreSQL at `db:5432` on the Compose network. The API still uses the host-facing `DATABASE_URL` from `.env`.
+
+```powershell
+$config = Get-Content .env -Raw | ConvertFrom-StringData
+$migrationUrl = 'postgres://{0}:{1}@db:5432/{2}?sslmode=disable' -f (
+    [Uri]::EscapeDataString($config.POSTGRES_USER)
+), (
+    [Uri]::EscapeDataString($config.POSTGRES_PASSWORD)
+), (
+    [Uri]::EscapeDataString($config.POSTGRES_DB)
+)
+docker compose up -d --wait db
+docker compose run --rm migrate -database $migrationUrl up
+```
+
+Load the optional development fixtures after migration succeeds. The seed contains fictional sellers and fake keys. Cover and banner URLs are local paths reserved for future assets. Re-running it against the same seed data leaves existing fixture rows and key allocations in place.
+
+```powershell
+docker compose exec -T -e "PGPASSWORD=$($config.POSTGRES_PASSWORD)" db psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U $config.POSTGRES_USER -d $config.POSTGRES_DB -f /dev-seeds/catalog.sql
+```
+
+### Reset a disposable catalog database
+
+The `down -all` command rolls back every applied migration and removes the entire migration-managed development schema, including tables added by future migrations and all their data. Use these commands only against a disposable development or test database with `$config` and `$migrationUrl` set as above for that database.
+
+```powershell
+docker compose run --rm migrate -database $migrationUrl down -all
+if ($LASTEXITCODE -ne 0) { throw 'Catalog rollback failed' }
+docker compose run --rm migrate -database $migrationUrl up
+if ($LASTEXITCODE -ne 0) { throw 'Catalog migration failed' }
+docker compose exec -T -e "PGPASSWORD=$($config.POSTGRES_PASSWORD)" db psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U $config.POSTGRES_USER -d $config.POSTGRES_DB -f /dev-seeds/catalog.sql
+if ($LASTEXITCODE -ne 0) { throw 'Catalog seed failed' }
+```
+
+The down migration leaves the `pg_trgm` extension installed so other database objects can keep using it.
+
+### Catalog queries
+
+A product is one named game on a particular platform and in a particular region. Each seller can list one offer per product. Prices are integer EUR cents. An offer is in stock when at least one of its keys has a null `allocated_at`. A ranked product uses a positive, unique `popularity_rank`, with 1 first.
+
+Use a lateral lookup to get each product's cheapest in-stock offer. The ordered offer index supports walking prices from lowest to highest, and the partial key index supports the availability check. The offer ID breaks ties, and the left join keeps sold-out products with null offer and price values.
+
+```sql
+SELECT p.id, p.name, cheapest.offer_id, cheapest.price_cents
+FROM products AS p
+LEFT JOIN LATERAL (
+    SELECT o.id AS offer_id, o.price_cents
+    FROM offers AS o
+    WHERE o.product_id = p.id
+      AND EXISTS (
+          SELECT 1
+          FROM digital_keys AS k
+          WHERE k.offer_id = o.id AND k.allocated_at IS NULL
+      )
+    ORDER BY o.price_cents, o.id
+    LIMIT 1
+) AS cheapest ON true;
+```
+
+For homepage best sellers, filter to products with a popularity rank and an available offer, then order by `p.popularity_rank`. For future fuzzy search, the GIN index on `products.name` supports the `pg_trgm` similarity operator `%`.
 
 ## AI conversation logs for submission
 
