@@ -6,7 +6,8 @@ type offerPrice struct {
 	OriginalPriceCents *int32 `json:"originalPriceCents"`
 }
 
-type product struct {
+// ProductSummary is the shared catalog representation for product collections.
+type ProductSummary struct {
 	ID             int64       `json:"id"`
 	Slug           string      `json:"slug"`
 	Name           string      `json:"name"`
@@ -19,10 +20,10 @@ type product struct {
 }
 
 type productPage struct {
-	Products []product `json:"products"`
-	Page     int32     `json:"page"`
-	Limit    int32     `json:"limit"`
-	Total    int64     `json:"total"`
+	Products []ProductSummary `json:"products"`
+	Page     int32            `json:"page"`
+	Limit    int32            `json:"limit"`
+	Total    int64            `json:"total"`
 }
 
 type seller struct {
@@ -39,7 +40,7 @@ type sellerOffer struct {
 }
 
 type productDetail struct {
-	product
+	ProductSummary
 	Description string        `json:"description"`
 	Offers      []sellerOffer `json:"offers"`
 }
@@ -49,7 +50,7 @@ type productFilters struct {
 	Regions   []string `json:"regions"`
 }
 
-func (p *product) setCheapestOffer(id *int64, price, originalPrice *int32) {
+func (p *ProductSummary) setCheapestOffer(id *int64, price, originalPrice *int32) {
 	if id != nil {
 		p.InStock = true
 		p.CheapestOffer = &offerPrice{ID: *id, PriceCents: *price, OriginalPriceCents: originalPrice}

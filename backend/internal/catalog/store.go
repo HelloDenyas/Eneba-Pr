@@ -27,10 +27,32 @@ LEFT JOIN LATERAL (
 ) AS cheapest ON true
 `
 
+const productSummaryColumns = `p.id, p.slug, p.name, p.platform, p.region, p.cover_url, p.popularity_rank,
+       cheapest.id AS cheapest_id, cheapest.price_cents, cheapest.original_price_cents`
+
+// ProductSummarySelect selects a product and its cheapest available offer, if any.
+const ProductSummarySelect = `SELECT ` + productSummaryColumns + ` FROM products AS p
+` + cheapestOfferJoin
+
+// CollectProductSummaries reads queries built from ProductSummarySelect.
+func CollectProductSummaries(rows pgx.Rows) ([]ProductSummary, error) {
+	return pgx.AppendRows([]ProductSummary{}, rows, func(row pgx.CollectableRow) (ProductSummary, error) {
+		var item ProductSummary
+		var cheapestID *int64
+		var price, originalPrice *int32
+		err := row.Scan(&item.ID, &item.Slug, &item.Name, &item.Platform, &item.Region, &item.CoverURL,
+			&item.PopularityRank, &cheapestID, &price, &originalPrice)
+		if err != nil {
+			return ProductSummary{}, err
+		}
+		item.setCheapestOffer(cheapestID, price, originalPrice)
+		return item, nil
+	})
+}
+
 const matchingProducts = `
 WITH matching AS (
-    SELECT p.id, p.slug, p.name, p.platform, p.region, p.cover_url, p.popularity_rank,
-           cheapest.id AS cheapest_id, cheapest.price_cents, cheapest.original_price_cents,
+    SELECT ` + productSummaryColumns + `,
            CASE
                WHEN lower(p.name) = lower($1::text) THEN 0
                WHEN p.name ILIKE $2 THEN 1
@@ -96,7 +118,7 @@ func (s store) list(ctx context.Context, options listOptions) (productPage, erro
 	}
 	defer rows.Close()
 
-	result := productPage{Products: []product{}, Page: options.page, Limit: options.limit}
+	result := productPage{Products: []ProductSummary{}, Page: options.page, Limit: options.limit}
 	for rows.Next() {
 		var id, cheapestID *int64
 		var slug, name, platform, region, coverURL *string
@@ -108,7 +130,7 @@ func (s store) list(ctx context.Context, options listOptions) (productPage, erro
 		if id == nil {
 			continue
 		}
-		item := product{
+		item := ProductSummary{
 			ID: *id, Slug: *slug, Name: *name, Platform: *platform,
 			Region: *region, CoverURL: *coverURL, PopularityRank: rank,
 		}

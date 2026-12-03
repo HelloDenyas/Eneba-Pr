@@ -13,6 +13,7 @@ import (
 
 	"github.com/HelloDenyas/Eneba-Pr/backend/internal/catalog"
 	"github.com/HelloDenyas/Eneba-Pr/backend/internal/health"
+	"github.com/HelloDenyas/Eneba-Pr/backend/internal/homepage"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -46,6 +47,7 @@ func run() error {
 	router.Route("/api", func(api chi.Router) {
 		api.Get("/health", health.Check(pool))
 		catalog.Mount(api, pool)
+		homepage.Mount(api, pool)
 	})
 
 	server := &http.Server{

@@ -2,12 +2,11 @@ package catalog
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"log"
 	"net/http"
 	"time"
 
+	"github.com/HelloDenyas/Eneba-Pr/backend/internal/httpjson"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -28,7 +27,7 @@ func mount(router chi.Router, repo repository) {
 	router.Get("/products", func(w http.ResponseWriter, r *http.Request) {
 		options, err := parseListOptions(r.URL.RawQuery)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			httpjson.Error(w, http.StatusBadRequest, err.Error())
 			return
 		}
 
@@ -36,10 +35,10 @@ func mount(router chi.Router, repo repository) {
 		defer cancel()
 		page, err := repo.list(ctx, options)
 		if err != nil {
-			writeStoreError(w, err)
+			httpjson.QueryError(w, err, "catalog")
 			return
 		}
-		writeJSON(w, http.StatusOK, page)
+		httpjson.Write(w, http.StatusOK, page)
 	})
 
 	router.Get("/products/filters", func(w http.ResponseWriter, r *http.Request) {
@@ -47,16 +46,16 @@ func mount(router chi.Router, repo repository) {
 		defer cancel()
 		filters, err := repo.filters(ctx)
 		if err != nil {
-			writeStoreError(w, err)
+			httpjson.QueryError(w, err, "catalog")
 			return
 		}
-		writeJSON(w, http.StatusOK, filters)
+		httpjson.Write(w, http.StatusOK, filters)
 	})
 
 	router.Get("/products/{slug}", func(w http.ResponseWriter, r *http.Request) {
 		slug := chi.URLParam(r, "slug")
 		if !slugPattern.MatchString(slug) {
-			writeError(w, http.StatusBadRequest, "invalid product slug")
+			httpjson.Error(w, http.StatusBadRequest, "invalid product slug")
 			return
 		}
 
@@ -64,35 +63,13 @@ func mount(router chi.Router, repo repository) {
 		defer cancel()
 		detail, err := repo.get(ctx, slug)
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "product not found")
+			httpjson.Error(w, http.StatusNotFound, "product not found")
 			return
 		}
 		if err != nil {
-			writeStoreError(w, err)
+			httpjson.QueryError(w, err, "catalog")
 			return
 		}
-		writeJSON(w, http.StatusOK, detail)
+		httpjson.Write(w, http.StatusOK, detail)
 	})
-}
-
-func writeStoreError(w http.ResponseWriter, err error) {
-	if errors.Is(err, context.DeadlineExceeded) {
-		writeError(w, http.StatusGatewayTimeout, "catalog query timed out")
-		return
-	}
-	log.Printf("catalog query: %v", err)
-	writeError(w, http.StatusInternalServerError, "catalog request failed")
-}
-
-func writeError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, struct {
-		Error string `json:"error"`
-	}{Error: message})
-}
-
-func writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(value)
 }

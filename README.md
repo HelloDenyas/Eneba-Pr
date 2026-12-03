@@ -1,4 +1,4 @@
-# Eneba-inspired marketplace
+﻿# Eneba-inspired marketplace
 
 A marketplace foundation with a React and TypeScript frontend and a Go REST API. The landing page displays API and database connectivity. The REST API provides health and read-only catalog endpoints.
 
@@ -154,9 +154,25 @@ Invoke-RestMethod "$api/products/astral-cartographers-steam-global"
 Invoke-RestMethod "$api/products/filters"
 ```
 
+### Homepage collections
+
+Each endpoint returns a JSON array, including `[]` when no rows qualify. These endpoints take no query parameters. Best sellers and deals group game names case-insensitively before sorting and limiting the results.
+
+| Endpoint | Response |
+| --- | --- |
+| `GET /api/homepage/banners` | Active banners ordered by position. Each includes `id`, `slug`, `title`, `subtitle`, `imageUrl`, `targetProductSlug`, and `position`. Start times are inclusive, end times are exclusive, and a missing time leaves that end of the schedule open. |
+| `GET /api/homepage/best-sellers` | Up to 8 distinct games. Each game is represented by its highest-ranked in-stock variant, with the lowest popularity rank first. |
+| `GET /api/homepage/deals` | Up to 8 distinct games. Each game is represented by the variant with the largest percentage discount on its cheapest in-stock offer. Savings are ordered by `(originalPriceCents - priceCents) / originalPriceCents` descending, with product ID ascending for ties. |
+
+```powershell
+Invoke-RestMethod "$api/homepage/banners"
+Invoke-RestMethod "$api/homepage/best-sellers"
+Invoke-RestMethod "$api/homepage/deals"
+```
+
 ### PostgreSQL integration tests
 
-Run the following from the repository root in a fresh PowerShell tab. The disposable Compose project gets its own database volume and a randomly assigned host port. The tests use the development seed and temporarily allocate fixture keys to verify live pricing.
+Run the following from the repository root in a fresh PowerShell tab. The disposable Compose project gets its own database volume and a randomly assigned host port. The catalog and homepage tests use the development seed and temporarily allocate fixture keys to verify live pricing.
 
 ```powershell
 $testCompose = @('--env-file', '.env.example', '--project-name', ('eneba-catalog-api-test-' + [Guid]::NewGuid().ToString('N').Substring(0, 10)))
@@ -178,7 +194,7 @@ try {
     $env:CATALOG_TEST_DATABASE_URL = $testUrl.Replace('db:5432', $address.Trim())
     Push-Location backend
     try {
-        go test -count=1 ./...
+        go test -p 1 -count=1 ./...
         if ($LASTEXITCODE -ne 0) { throw 'Go tests failed' }
     } finally { Pop-Location }
 } finally {
@@ -193,4 +209,5 @@ Without `CATALOG_TEST_DATABASE_URL`, `go test ./...` runs the handler tests and 
 
 Keep a complete transcript of each assignment chat. In Codex Desktop, look for **Copy conversation** or **Copy as Markdown** in the chat menu after the final response, then save the copied transcript under the ignored `assignment-logs/` directory or another private location. If the menu entry is unavailable and the same session appears in Codex CLI, resume it with `codex resume` and run `/export`. [Codex CLI export instructions](https://learn.chatgpt.com/docs/developer-commands?surface=cli)
 
-For eligible ChatGPT accounts, use **Settings → Data Controls → Export Data** and verify that the downloaded archive contains the relevant chat. If an export is unavailable, copy the full visible conversation, including prompts and replies, into a local file before submission. Open the saved file and check that it includes the first prompt and the last reply. [ChatGPT data export instructions](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data)
+For eligible ChatGPT accounts, use **Settings ā†’ Data Controls ā†’ Export Data** and verify that the downloaded archive contains the relevant chat. If an export is unavailable, copy the full visible conversation, including prompts and replies, into a local file before submission. Open the saved file and check that it includes the first prompt and the last reply. [ChatGPT data export instructions](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data)
+
