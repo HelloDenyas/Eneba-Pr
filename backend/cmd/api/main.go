@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/HelloDenyas/Eneba-Pr/backend/internal/catalog"
 	"github.com/HelloDenyas/Eneba-Pr/backend/internal/health"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -44,6 +45,7 @@ func run() error {
 	router := chi.NewRouter()
 	router.Route("/api", func(api chi.Router) {
 		api.Get("/health", health.Check(pool))
+		catalog.Mount(api, pool)
 	})
 
 	server := &http.Server{

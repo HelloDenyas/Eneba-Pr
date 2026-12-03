@@ -1,6 +1,6 @@
 # Eneba-inspired marketplace
 
-A marketplace foundation with a React and TypeScript frontend and a Go REST API. The landing page displays API and database connectivity. The only endpoint is `GET /api/health`.
+A marketplace foundation with a React and TypeScript frontend and a Go REST API. The landing page displays API and database connectivity. The REST API provides health and read-only catalog endpoints.
 
 ## Local setup on Windows
 
@@ -124,6 +124,70 @@ LEFT JOIN LATERAL (
 ```
 
 For homepage best sellers, filter to products with a popularity rank and an available offer, then order by `p.popularity_rank`. For future fuzzy search, the GIN index on `products.name` supports the `pg_trgm` similarity operator `%`.
+
+## Catalog API
+
+Apply the catalog migrations before calling these endpoints. They are read-only and return camelCase JSON.
+
+| Endpoint | Response |
+| --- | --- |
+| `GET /api/products` | `{ products, page, limit, total }`, where `total` counts all matches before pagination |
+| `GET /api/products/{slug}` | Product summary, description, and `offers` with seller ID, slug, name, rating, and `availableQuantity` |
+| `GET /api/products/filters` | `{ platforms, regions }` with distinct, alphabetically sorted values |
+
+A product summary contains `id`, `slug`, `name`, `platform`, `region`, `coverUrl`, `popularityRank`, `inStock`, and `cheapestOffer`. Each offer reports `id`, `priceCents`, and `originalPriceCents`. Sold-out products have `inStock: false` and `cheapestOffer: null`. Detail offers with stock appear first, with each group ordered by price and offer ID. Empty collections are JSON arrays. Key codes are private.
+
+| List parameter | Behavior |
+| --- | --- |
+| `q` | Case-insensitive product-name search, up to 200 characters. Relevance ranks exact names before literal substrings, then fuzzy word matches. Terms shorter than three characters use exact and substring matching. |
+| `platform`, `region` | Repeat a parameter to match any of its values. When both are provided, a product must match both groups. |
+| `min_price`, `max_price` | Inclusive nonnegative integer EUR cents. Both bounds apply to the cheapest in-stock offer, and either bound excludes sold-out products. |
+| `sort` | `popularity`, `relevance`, `price_asc`, `price_desc`, or `name_asc`. The default is popularity for browsing and relevance for search. Default sorts and price sorts put sold-out products last. Explicit `sort=relevance` ranks matches across stock states. |
+| `page`, `limit` | Positive integers. Defaults are page 1 and 20 products per page. The maximum limit is 100. |
+
+Invalid list parameters or malformed slugs return HTTP 400. An unknown product slug returns HTTP 404. Requests for pages beyond the last page return an empty product array and the matching total.
+
+```powershell
+$api = 'http://127.0.0.1:8080/api'
+Invoke-RestMethod "$api/products?q=astral&platform=steam&platform=xbox&region=EU&region=NA&max_price=4000&sort=price_asc&page=1&limit=10"
+Invoke-RestMethod "$api/products/astral-cartographers-steam-global"
+Invoke-RestMethod "$api/products/filters"
+```
+
+### PostgreSQL integration tests
+
+Run the following from the repository root in a fresh PowerShell tab. The disposable Compose project gets its own database volume and a randomly assigned host port. The tests use the development seed and temporarily allocate fixture keys to verify live pricing.
+
+```powershell
+$testCompose = @('--env-file', '.env.example', '--project-name', ('eneba-catalog-api-test-' + [Guid]::NewGuid().ToString('N').Substring(0, 10)))
+$env:POSTGRES_PORT = '0'
+$env:POSTGRES_DB = 'marketplace_catalog_api_test'
+$env:POSTGRES_USER = 'marketplace_test'
+$env:POSTGRES_PASSWORD = 'catalog_api_test_local'
+$testUrl = 'postgres://marketplace_test:catalog_api_test_local@db:5432/marketplace_catalog_api_test?sslmode=disable'
+
+try {
+    docker compose @testCompose up -d --wait db
+    if ($LASTEXITCODE -ne 0) { throw 'Test database failed to start' }
+    docker compose @testCompose run --rm migrate -database $testUrl up
+    if ($LASTEXITCODE -ne 0) { throw 'Test migration failed' }
+    docker compose @testCompose exec -T -e "PGPASSWORD=$env:POSTGRES_PASSWORD" db psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U $env:POSTGRES_USER -d $env:POSTGRES_DB -f /dev-seeds/catalog.sql
+    if ($LASTEXITCODE -ne 0) { throw 'Test seed failed' }
+    $address = docker compose @testCompose port db 5432
+    if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the database port' }
+    $env:CATALOG_TEST_DATABASE_URL = $testUrl.Replace('db:5432', $address.Trim())
+    Push-Location backend
+    try {
+        go test -count=1 ./...
+        if ($LASTEXITCODE -ne 0) { throw 'Go tests failed' }
+    } finally { Pop-Location }
+} finally {
+    Remove-Item Env:CATALOG_TEST_DATABASE_URL -ErrorAction SilentlyContinue
+    docker compose @testCompose down --volumes
+}
+```
+
+Without `CATALOG_TEST_DATABASE_URL`, `go test ./...` runs the handler tests and skips the PostgreSQL integration test.
 
 ## AI conversation logs for submission
 
