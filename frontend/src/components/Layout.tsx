@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import type { FormEvent } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
+import { AccountNav } from '../features/auth/AccountNav'
 
 function Brand() {
   return <Link className="brand" to="/" aria-label="Keyframe home"><span className="brand-mark" aria-hidden="true"><i /></span>keyframe<span className="brand-dot" aria-hidden="true">.</span></Link>
@@ -47,6 +48,7 @@ export function Layout() {
             <NavLink to="/" end>Home</NavLink>
             <NavLink to="/store">Store</NavLink>
           </nav>
+          <AccountNav />
         </div>
       </header>
       <main id="main-content" tabIndex={-1} className="site-main">

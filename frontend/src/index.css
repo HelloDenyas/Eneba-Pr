@@ -24,7 +24,7 @@ button:not(:disabled), select { cursor: pointer; }
 .skip-link:focus { transform: none; }
 
 .site-header { border-bottom: 1px solid var(--line); background: var(--surface); }
-.header-content { display: grid; min-height: 5.1rem; grid-template-columns: auto minmax(12rem, 35rem) auto; align-items: center; justify-content: space-between; gap: clamp(1.25rem, 4vw, 4rem); }
+.header-content { display: grid; min-height: 5.1rem; grid-template-columns: auto minmax(8rem, 35rem) auto auto; align-items: center; justify-content: space-between; gap: clamp(.65rem, 2vw, 2rem); }
 .brand { display: inline-flex; align-items: center; gap: .55rem; width: fit-content; font-size: 1.6rem; font-weight: 780; letter-spacing: -.045em; line-height: 1; }
 .brand-dot { margin-left: -.47rem; color: var(--accent); }
 .brand-mark { position: relative; display: inline-grid; width: 1.65rem; height: 1.65rem; place-items: center; border: 2px solid var(--accent); border-radius: .4rem; transform: rotate(-12deg); }
@@ -39,6 +39,29 @@ button:not(:disabled), select { cursor: pointer; }
 .site-nav { display: flex; align-items: center; gap: 1.4rem; font-weight: 650; }
 .site-nav a { padding-block: .8rem; color: var(--muted); }
 .site-nav a:hover, .site-nav a[aria-current="page"] { color: var(--accent); }
+
+.account-nav { display: flex; align-items: center; justify-self: end; gap: .75rem; white-space: nowrap; }
+.account-nav .button { padding-inline: .75rem; }
+.account-link { display: inline-flex; min-height: 2.75rem; align-items: center; color: var(--muted); font-weight: 650; }
+.account-link:hover, .account-link[aria-current="page"] { color: var(--accent); }
+.account-status { color: var(--muted); font-size: .9rem; }
+.header-auth-error { grid-column: 1 / -1; margin: -.25rem 0 .65rem; color: #ffcfde; font-size: .9rem; text-align: end; }
+.auth-page { max-width: 33rem; padding-block: clamp(2rem, 6vw, 4.5rem); }
+.auth-panel { padding: clamp(1.05rem, 4vw, 2rem); border: 1px solid var(--line); border-radius: .85rem; background: var(--surface); }
+.auth-panel h1 { margin-bottom: 1.25rem; font-size: clamp(1.65rem, 5vw, 2.15rem); font-weight: 700; line-height: 1.2; }
+.auth-form, .auth-field { display: grid; min-width: 0; gap: .45rem; }
+.auth-form { gap: 1.05rem; }
+.auth-field label { font-weight: 650; }
+.auth-field input { width: 100%; min-width: 0; min-height: 2.75rem; padding: .65rem .75rem; border: 1px solid #8e75b2; border-radius: .55rem; background: #280b60; color: #fff; }
+.auth-field input[aria-invalid="true"] { border-color: #ffacc8; }
+.password-control { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .45rem; }
+.password-control button { min-width: 4.3rem; padding-inline: .55rem; }
+.auth-hint, .auth-switch, .account-details dt { color: var(--muted); font-size: .9rem; }
+.auth-error { color: #ffcfde; font-size: .9rem; }
+.auth-submit:disabled { opacity: .7; cursor: wait; }
+.auth-switch { margin-top: 1rem; }
+.auth-switch a { color: var(--accent); font-weight: 650; text-decoration: underline; text-underline-offset: .2em; }
+.account-details dd { margin-top: .3rem; overflow-wrap: anywhere; }
 
 .home-page { padding-block: 1.8rem 4rem; }
 .hero { position: relative; isolation: isolate; display: flex; min-height: clamp(18.4rem, 26.4vw, 23.2rem); align-items: center; overflow: hidden; border: 1px solid #63479b; border-radius: 1.25rem; background: var(--raised); box-shadow: 0 16px 55px #0e081c60; }
@@ -215,7 +238,10 @@ button:not(:disabled), select { cursor: pointer; }
   .page-shell { width: calc(100% - 2rem); }
   .header-content { grid-template-columns: 1fr auto; gap: .6rem 1rem; padding-block: .85rem; }
   .site-search { grid-column: 1 / -1; grid-row: 2; }
-  .site-nav { gap: .8rem; }
+  .site-nav { grid-column: 1; grid-row: 3; gap: .75rem; }
+  .account-nav { grid-column: 2; grid-row: 3; gap: .55rem; }
+  .account-nav .button, .account-link { font-size: .85rem; }
+  .header-content .brand { grid-column: 1 / -1; grid-row: 1; }
   .header-content .brand { font-size: clamp(1.25rem, 5vw, 1.6rem); }
   .site-nav a { padding-block: .4rem; }
   .home-page, .inner-page { padding-top: 1.15rem; }
