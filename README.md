@@ -132,6 +132,14 @@ Invoke-RestMethod "$api/homepage/best-sellers"
 Invoke-RestMethod "$api/homepage/deals"
 ```
 
+## Storefront authentication
+
+With PostgreSQL migrated and both dev servers running, open `http://127.0.0.1:5173` or the exact origin configured in `AUTH_ORIGIN`. The storefront proxies `/api` through Vite. Register at `/register` or sign in at `/login`. The header links to `/account` and offers sign-out after authentication. Opening `/account` while signed out takes you to sign-in and returns you to the protected page after success.
+
+The browser manages the HttpOnly cookie. The storefront keeps the current user in the TanStack Query cache and checks `/api/auth/me` on reload. An expired or missing session shows the guest header. If the session check fails for another reason, the header offers a retry. The store and catalog stay available independently of authentication.
+
+To smoke-test the flow, open `/account` while signed out, follow the registration link, and create a disposable test account. Reload on the account page, sign out, retry registration with the same email, and then try signing in with a wrong password and the correct one. Repeat at a narrow viewport to check layout and keyboard access.
+
 ## Authentication API
 
 The backend issues PostgreSQL-backed sessions. Session cookies expire after seven days and use HttpOnly and SameSite=Lax. HTTPS deployments use Secure cookies with a `__Host-` prefix. Register, login and logout require an `Origin` header exactly matching `AUTH_ORIGIN`, including for scripted requests. Use the same public origin for the storefront and API.
@@ -221,7 +229,7 @@ The catalog and homepage integration tests require `CATALOG_TEST_DATABASE_URL`, 
 
 ## Attribution and limitations
 
-Game metadata and artwork are attributed to [IGDB](https://www.igdb.com/). Artwork depends on CDN availability, with local CSS fallbacks. Keyframe is a demo marketplace with a read-only product catalog and backend authentication. The storefront has no sign-in interface, cart, checkout, or key redemption. Email validation checks syntax only, and account verification and recovery are outside the current scope.
+Game metadata and artwork are attributed to [IGDB](https://www.igdb.com/). Artwork depends on CDN availability, with local CSS fallbacks. Keyframe is a demo marketplace with a read-only product catalog and session-backed storefront accounts. Cart, checkout, and key redemption are outside the current scope. Email validation checks syntax only, and account verification and recovery are outside the current scope.
 
 ## AI conversation logs for submission
 

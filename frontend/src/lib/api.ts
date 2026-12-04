@@ -39,29 +39,53 @@ export type Banner = {
   position: number
 }
 
+export type AuthUser = { id: number; email: string }
+export type Credentials = { email: string; password: string }
+
 export class ApiError extends Error {
-  constructor(public readonly status: number, message: string) {
+  constructor(public readonly status: number, message: string, public readonly retryAfterSeconds?: number) {
     super(message)
     this.name = 'ApiError'
   }
 }
 
-async function request<T>(path: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch('/api' + path, { signal, headers: { Accept: 'application/json' } })
+type RequestOptions = RequestInit & { emptyResponse?: boolean }
+
+function request(path: string, options: RequestOptions & { emptyResponse: true }): Promise<void>
+function request<T>(path: string, options?: RequestOptions): Promise<T>
+async function request(path: string, { emptyResponse, ...options }: RequestOptions = {}): Promise<unknown> {
+  const headers = new Headers(options.headers)
+  headers.set('Accept', 'application/json')
+  const response = await fetch('/api' + path, { ...options, headers, credentials: 'same-origin' })
   if (!response.ok) {
     const body = await response.json().catch(() => null)
-    throw new ApiError(response.status, typeof body?.error === 'string' ? body.error : 'The API is unavailable.')
+    const header = response.headers.get('Retry-After')
+    const retryAfter = header && /^\d+$/.test(header) ? Number(header) : undefined
+    throw new ApiError(response.status, typeof body?.error === 'string' ? body.error : 'The API is unavailable.', retryAfter)
   }
+  if (response.status === 204 && emptyResponse) return
   return response.json()
 }
 
+function submitCredentials(path: string, credentials: Credentials) {
+  return request<AuthUser>(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(credentials),
+  })
+}
+
 export const api = {
-  banners: (signal: AbortSignal) => request<Banner[]>('/homepage/banners', signal),
-  bestSellers: (signal: AbortSignal) => request<ProductSummary[]>('/homepage/best-sellers', signal),
-  deals: (signal: AbortSignal) => request<ProductSummary[]>('/homepage/deals', signal),
+  banners: (signal: AbortSignal) => request<Banner[]>('/homepage/banners', { signal }),
+  bestSellers: (signal: AbortSignal) => request<ProductSummary[]>('/homepage/best-sellers', { signal }),
+  deals: (signal: AbortSignal) => request<ProductSummary[]>('/homepage/deals', { signal }),
   products: (search: string, signal: AbortSignal) =>
-    request<ProductPage>(search ? '/products?' + search : '/products', signal),
-  filters: (signal: AbortSignal) => request<ProductFilters>('/products/filters', signal),
+    request<ProductPage>(search ? '/products?' + search : '/products', { signal }),
+  filters: (signal: AbortSignal) => request<ProductFilters>('/products/filters', { signal }),
   product: (slug: string, signal: AbortSignal) =>
-    request<ProductDetail>('/products/' + encodeURIComponent(slug), signal),
+    request<ProductDetail>('/products/' + encodeURIComponent(slug), { signal }),
+  me: (signal: AbortSignal) => request<AuthUser>('/auth/me', { signal }),
+  register: (credentials: Credentials) => submitCredentials('/auth/register', credentials),
+  login: (credentials: Credentials) => submitCredentials('/auth/login', credentials),
+  logout: () => request('/auth/logout', { method: 'POST', emptyResponse: true }),
 }
