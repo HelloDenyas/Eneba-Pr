@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/HelloDenyas/Eneba-Pr/backend/internal/auth"
 	"github.com/HelloDenyas/Eneba-Pr/backend/internal/catalog"
 	"github.com/HelloDenyas/Eneba-Pr/backend/internal/health"
 	"github.com/HelloDenyas/Eneba-Pr/backend/internal/homepage"
@@ -43,11 +44,17 @@ func run() error {
 	}
 	defer pool.Close()
 
+	authService, err := auth.New(pool, os.Getenv("AUTH_ORIGIN"), os.Getenv("AUTH_COOKIE_SECURE"))
+	if err != nil {
+		return err
+	}
+
 	router := chi.NewRouter()
 	router.Route("/api", func(api chi.Router) {
 		api.Get("/health", health.Check(pool))
 		catalog.Mount(api, pool)
 		homepage.Mount(api, pool)
+		authService.Mount(api)
 	})
 
 	server := &http.Server{

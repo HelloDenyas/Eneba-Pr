@@ -36,6 +36,8 @@ In a PowerShell tab at the repository root, start the API.
 $config = Get-Content .env -Raw | ConvertFrom-StringData
 $env:DATABASE_URL = $config.DATABASE_URL
 $env:API_ADDR = $config.API_ADDR
+$env:AUTH_ORIGIN = $config.AUTH_ORIGIN
+$env:AUTH_COOKIE_SECURE = $config.AUTH_COOKIE_SECURE
 Set-Location backend
 go run ./cmd/api
 ```
@@ -58,6 +60,8 @@ Open [Keyframe](http://127.0.0.1:5173). Stop each local server with Ctrl+C. From
 | `POSTGRES_PORT` | PostgreSQL's published host port, normally `55432`. The migration container uses `db:5432`. |
 | `DATABASE_URL` | Go API connection string on the host. Keep it aligned with the published port and URL-encode credentials. |
 | `API_ADDR` | Go API listen address, normally `127.0.0.1:8080`. |
+| `AUTH_ORIGIN` | Exact public browser origin, normally `http://127.0.0.1:5173`. Set the public HTTPS origin in production. |
+| `AUTH_COOKIE_SECURE` | Set `false` for local HTTP or `true` for production HTTPS. When omitted, defaults to the scheme of `AUTH_ORIGIN`. |
 | `API_PROXY_TARGET` | Vite proxy target for `/api`, normally `http://127.0.0.1:8080`. |
 | `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` | Optional app credentials used only by the standalone importer. |
 
@@ -104,7 +108,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Demo seed failed' }
 
 To switch to the fictional fixtures on a disposable database, use `/dev-seeds/catalog.sql` in the final command instead.
 
-## Read-only API
+## Read-only catalog API
 
 | Endpoint | Returns |
 | --- | --- |
@@ -128,6 +132,42 @@ Invoke-RestMethod "$api/homepage/best-sellers"
 Invoke-RestMethod "$api/homepage/deals"
 ```
 
+## Authentication API
+
+The backend issues PostgreSQL-backed sessions. Session cookies expire after seven days and use HttpOnly and SameSite=Lax. HTTPS deployments use Secure cookies with a `__Host-` prefix. Register, login and logout require an `Origin` header exactly matching `AUTH_ORIGIN`, including for scripted requests. Use the same public origin for the storefront and API.
+
+| Endpoint | Success |
+| --- | --- |
+| `POST /api/auth/register` | HTTP 201 with `{ id, email }` and a session cookie. Accepts JSON with `email` and `password`. |
+| `POST /api/auth/login` | HTTP 200 with `{ id, email }` and a new session cookie. Revokes the incoming session, if any. |
+| `GET /api/auth/me` | HTTP 200 with the signed-in user or HTTP 401 when the session is missing, invalid, or expired. |
+| `POST /api/auth/logout` | HTTP 204. Revokes the incoming session and clears its cookie. A request without a session also succeeds. |
+
+Email addresses are trimmed, lowercased, and limited to standard ASCII email syntax. Duplicate registrations return HTTP 409. Passwords must be at least 12 characters and at most 128 UTF-8 bytes. Incorrect logins share a generic HTTP 401 response. Request bodies are limited to 4 KiB. PostgreSQL stores salted Argon2id password hashes and SHA-256 session token hashes.
+
+From PowerShell with the local Vite proxy and API running:
+
+```powershell
+$authApi = 'http://127.0.0.1:5173/api/auth'
+$origin = @{ Origin = 'http://127.0.0.1:5173' }
+$demoEmail = Read-Host 'Demo email'
+$demoPassword = Read-Host 'Demo password' -AsSecureString
+try {
+    $payload = @{
+        email = $demoEmail
+        password = [System.Net.NetworkCredential]::new('', $demoPassword).Password
+    } | ConvertTo-Json
+    Invoke-RestMethod "$authApi/register" -Method Post -Headers $origin -ContentType 'application/json' -Body $payload -SessionVariable keyframeSession
+    Invoke-RestMethod "$authApi/login" -Method Post -Headers $origin -ContentType 'application/json' -Body $payload -WebSession $keyframeSession
+    Invoke-RestMethod "$authApi/me" -WebSession $keyframeSession
+    Invoke-RestMethod "$authApi/logout" -Method Post -Headers $origin -WebSession $keyframeSession
+} finally {
+    Remove-Variable payload, demoPassword -ErrorAction SilentlyContinue
+}
+```
+
+The rate limiter allows five registration attempts and ten login attempts per TCP peer in 15 minutes. IPv6 peers share a window per /64. Counters are process-local, and forwarded client IP headers are ignored. Clients behind a reverse proxy may share the proxy's limit. Expired sessions are rejected immediately and have no scheduled cleanup yet.
+
 ## Verification
 
 Run the build and Go tests from the repository root. The importer tests mock Twitch and IGDB responses.
@@ -145,7 +185,7 @@ Pop-Location
 
 ### PostgreSQL integration tests
 
-Run the following from the repository root in a fresh PowerShell tab. The disposable Compose project gets its own database volume and a randomly assigned host port. The catalog and homepage tests use the fictional test seed and temporarily allocate fixture keys to verify live pricing. Importer tests use mocked HTTP responses.
+Run the following from the repository root in a fresh PowerShell tab. The disposable Compose project gets its own database volume and a randomly assigned host port. The catalog and homepage tests use the fictional test seed and temporarily allocate fixture keys to verify live pricing. Authentication tests create test users and sessions. Importer tests use mocked HTTP responses.
 
 ```powershell
 $testCompose = @('--env-file', '.env.example', '--project-name', ('eneba-catalog-api-test-' + [Guid]::NewGuid().ToString('N').Substring(0, 10)))
@@ -165,22 +205,23 @@ try {
     $address = docker compose @testCompose port db 5432
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the database port' }
     $env:CATALOG_TEST_DATABASE_URL = $testUrl.Replace('db:5432', $address.Trim())
+    $env:AUTH_TEST_DATABASE_URL = $env:CATALOG_TEST_DATABASE_URL
     Push-Location backend
     try {
         go test -p 1 -count=1 ./...
         if ($LASTEXITCODE -ne 0) { throw 'Go tests failed' }
     } finally { Pop-Location }
 } finally {
-    Remove-Item Env:CATALOG_TEST_DATABASE_URL -ErrorAction SilentlyContinue
+    Remove-Item Env:CATALOG_TEST_DATABASE_URL, Env:AUTH_TEST_DATABASE_URL -ErrorAction SilentlyContinue
     docker compose @testCompose down --volumes
 }
 ```
 
-Without `CATALOG_TEST_DATABASE_URL`, `go test ./...` runs the handler and mocked importer tests and skips the PostgreSQL integration tests.
+The catalog and homepage integration tests require `CATALOG_TEST_DATABASE_URL`, and the authentication integration tests require `AUTH_TEST_DATABASE_URL`. Unit tests and mocked importer tests run without PostgreSQL.
 
 ## Attribution and limitations
 
-Game metadata and artwork are attributed to [IGDB](https://www.igdb.com/). Artwork depends on CDN availability, with local CSS fallbacks. Keyframe is a read-only demo. Authentication, cart, checkout and key redemption are outside its current scope.
+Game metadata and artwork are attributed to [IGDB](https://www.igdb.com/). Artwork depends on CDN availability, with local CSS fallbacks. Keyframe is a demo marketplace with a read-only product catalog and backend authentication. The storefront has no sign-in interface, cart, checkout, or key redemption. Email validation checks syntax only, and account verification and recovery are outside the current scope.
 
 ## AI conversation logs for submission
 

@@ -1,0 +1,6 @@
+BEGIN;
+
+DROP TABLE sessions;
+DROP TABLE users;
+
+COMMIT;
