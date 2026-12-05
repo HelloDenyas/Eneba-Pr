@@ -51,17 +51,17 @@ func TestQuoteValidation(t *testing.T) {
 }
 
 func TestQuoteGuestTotalsAndAvailability(t *testing.T) {
-	handler := quoteHandler(func(_ context.Context, ids []int64) (map[int64]offer, error) {
+	handler := quoteHandler(func(_ context.Context, ids []int64) (map[int64]Offer, error) {
 		if len(ids) != 3 || ids[0] != 3 || ids[1] != 2 || ids[2] != 4 {
 			t.Fatalf("looked up %v", ids)
 		}
-		return map[int64]offer{
-			3: {Seller: seller{ID: 8}, PriceCents: 1600, AvailableQuantity: 2},
-			2: {Seller: seller{ID: 9}, PriceCents: 800, AvailableQuantity: 1},
+		return map[int64]Offer{
+			3: {Seller: Seller{ID: 8}, PriceCents: 1600, AvailableQuantity: 2},
+			2: {Seller: Seller{ID: 9}, PriceCents: 800, AvailableQuantity: 1},
 		}, nil
 	})
 	result := postQuote(handler, `{"items":[{"offerId":3,"quantity":2},{"offerId":2,"quantity":2},{"offerId":4,"quantity":1}]}`)
-	var value quote
+	var value Quote
 	if result.Code != http.StatusOK || json.Unmarshal(result.Body.Bytes(), &value) != nil || len(value.Items) != 3 {
 		t.Fatalf("unexpected response: %d %s", result.Code, result.Body.String())
 	}

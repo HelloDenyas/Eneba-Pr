@@ -16,6 +16,7 @@ import (
 	"github.com/HelloDenyas/Eneba-Pr/backend/internal/catalog"
 	"github.com/HelloDenyas/Eneba-Pr/backend/internal/health"
 	"github.com/HelloDenyas/Eneba-Pr/backend/internal/homepage"
+	"github.com/HelloDenyas/Eneba-Pr/backend/internal/orders"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -57,6 +58,7 @@ func run() error {
 		cart.Mount(api, pool)
 		homepage.Mount(api, pool)
 		authService.Mount(api)
+		orders.Mount(api, pool, authService)
 	})
 
 	server := &http.Server{

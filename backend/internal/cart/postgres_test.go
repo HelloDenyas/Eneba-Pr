@@ -60,7 +60,7 @@ INSERT INTO offers (product_id, seller_id, price_cents) SELECT p.id, s.id, 1800 
 	check := func(wantPrice int32, wantTotal int64, wantStock int64, wantIssue string) {
 		t.Helper()
 		result := postQuote(router, fmt.Sprintf(`{"items":[{"offerId":%d,"quantity":2}]}`, offerID))
-		var q quote
+		var q Quote
 		if result.Code != http.StatusOK || strings.Contains(result.Body.String(), "FAKE-KEY") ||
 			json.Unmarshal(result.Body.Bytes(), &q) != nil || len(q.Items) != 1 {
 			t.Fatalf("quote status %d, response %s", result.Code, result.Body.String())

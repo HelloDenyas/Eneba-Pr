@@ -192,6 +192,26 @@ try {
 
 The rate limiter allows five registration attempts and ten login attempts per TCP peer in 15 minutes. IPv6 peers share a window per /64. Counters are process-local, and forwarded client IP headers are ignored. Clients behind a reverse proxy may share the proxy's limit. Expired sessions are rejected immediately and have no scheduled cleanup yet.
 
+## Checkout and orders API
+
+Checkout, history, and order detail require a session cookie. Checkout also requires an `Origin` header matching `AUTH_ORIGIN`. The current storefront does not call these endpoints.
+
+| Endpoint | Success |
+| --- | --- |
+| `POST /api/checkout` | HTTP 201 and the committed order, including its assigned digital keys. An identical retry returns HTTP 200 with the same order. |
+| `GET /api/orders?page=1&limit=20` | HTTP 200 with `orders`, `page`, `limit`, and `hasMore`. Newest orders are first. Each summary contains the ID, timestamp, currency, total in cents, and payment status. The list omits keys. |
+| `GET /api/orders/{id}` | HTTP 200 with purchase-time product and seller data, line totals, and assigned keys for the owner. Missing orders and orders owned by someone else both return HTTP 404. |
+
+Send `Content-Type: application/json` and an `Idempotency-Key` header with 1–128 ASCII letters, digits, periods, underscores, or hyphens. Generate a fresh key for each new purchase. The 8 KiB JSON body accepts 1–50 distinct positive offer IDs and quantities from 1 to 10. Include an accepted unit price in integer EUR cents for each offer. Page ranges from 1 to 10000 and limit from 1 to 100.
+
+```json
+{"items":[{"offerId":12,"quantity":2,"acceptedPriceCents":1499}]}
+```
+
+A committed purchase is scoped to the current user and normalized by offer ID, so reordering items does not change the meaning of a retry. If the response is interrupted, retry with the same key and selections. Reusing the same key with different items, quantities, or accepted prices returns HTTP 409 with `idempotency_key_reused`. A price or inventory conflict returns HTTP 409 with `conflicts` and a fresh `quote` in the cart quote format. Conflict codes include `price_changed`, `insufficient_stock`, and `offer_not_found`. Review the quote before submitting updated selections. A conflict creates no order and allocates no keys.
+
+Checkout records simulated successful payment and uses locked inventory and database prices in one transaction. Order detail exposes assigned keys only after commit and only to the owner. Migration `000003` adds orders and links allocated keys directly to order items. Rolling back that migration drops order history and the key links. The allocated timestamps remain set, including for previously allocated seed keys.
+
 ## Verification
 
 Run the build and Go tests from the repository root. The importer tests mock Twitch and IGDB responses.
@@ -210,7 +230,7 @@ Pop-Location
 
 ### PostgreSQL integration tests
 
-Run the following from the repository root in a fresh PowerShell tab. The disposable Compose project gets its own database volume and a randomly assigned host port. The catalog and homepage tests use the fictional test seed and temporarily allocate fixture keys to verify live pricing. Cart tests create temporary offers and exercise live prices and stock. Authentication tests create test users and sessions. Importer tests use mocked HTTP responses.
+Run the following from the repository root in a fresh PowerShell tab. The disposable Compose project gets its own database volume and a randomly assigned host port. The catalog and homepage tests use the fictional test seed and temporarily allocate fixture keys to verify live pricing. Cart tests create temporary offers and exercise live prices and stock. Authentication tests create test users and sessions. Order tests create temporary buyers and inventory, check key ownership and rollback, and run concurrent purchases. Run order tests only in a disposable database. Importer tests use mocked HTTP responses.
 
 ```powershell
 $testCompose = @('--env-file', '.env.example', '--project-name', ('eneba-catalog-api-test-' + [Guid]::NewGuid().ToString('N').Substring(0, 10)))
@@ -223,31 +243,39 @@ $testUrl = 'postgres://marketplace_test:catalog_api_test_local@db:5432/marketpla
 try {
     docker compose @testCompose up -d --wait db
     if ($LASTEXITCODE -ne 0) { throw 'Test database failed to start' }
-    docker compose @testCompose run --rm migrate -database $testUrl up
-    if ($LASTEXITCODE -ne 0) { throw 'Test migration failed' }
+    docker compose @testCompose run --rm migrate -database $testUrl up 2
+    if ($LASTEXITCODE -ne 0) { throw 'Catalog and auth migrations failed' }
     docker compose @testCompose exec -T -e "PGPASSWORD=$env:POSTGRES_PASSWORD" db psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U $env:POSTGRES_USER -d $env:POSTGRES_DB -f /dev-seeds/catalog.sql
     if ($LASTEXITCODE -ne 0) { throw 'Test seed failed' }
+    foreach ($steps in @('up', 'down 1', 'up')) {
+        $migrationArgs = $steps -split ' '
+        docker compose @testCompose run --rm migrate -database $testUrl @migrationArgs
+        if ($LASTEXITCODE -ne 0) { throw 'Order migration verification failed' }
+    }
     $address = docker compose @testCompose port db 5432
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the database port' }
     $env:CATALOG_TEST_DATABASE_URL = $testUrl.Replace('db:5432', $address.Trim())
     $env:AUTH_TEST_DATABASE_URL = $env:CATALOG_TEST_DATABASE_URL
     $env:CART_TEST_DATABASE_URL = $env:CATALOG_TEST_DATABASE_URL
+    $env:ORDERS_TEST_DATABASE_URL = $env:CATALOG_TEST_DATABASE_URL
     Push-Location backend
     try {
         go test -p 1 -count=1 ./...
         if ($LASTEXITCODE -ne 0) { throw 'Go tests failed' }
+        go vet ./...
+        if ($LASTEXITCODE -ne 0) { throw 'Go vet failed' }
     } finally { Pop-Location }
 } finally {
-    Remove-Item Env:CATALOG_TEST_DATABASE_URL, Env:AUTH_TEST_DATABASE_URL, Env:CART_TEST_DATABASE_URL -ErrorAction SilentlyContinue
+    Remove-Item Env:CATALOG_TEST_DATABASE_URL, Env:AUTH_TEST_DATABASE_URL, Env:CART_TEST_DATABASE_URL, Env:ORDERS_TEST_DATABASE_URL -ErrorAction SilentlyContinue
     docker compose @testCompose down --volumes
 }
 ```
 
-The catalog and homepage integration tests require `CATALOG_TEST_DATABASE_URL`, the authentication integration tests require `AUTH_TEST_DATABASE_URL`, and the cart integration tests require `CART_TEST_DATABASE_URL`. Unit tests and mocked importer tests run without PostgreSQL.
+The catalog and homepage integration tests require `CATALOG_TEST_DATABASE_URL`, the authentication integration tests require `AUTH_TEST_DATABASE_URL`, the cart integration tests require `CART_TEST_DATABASE_URL`, and the order integration tests require `ORDERS_TEST_DATABASE_URL`. With cgo and a compatible C compiler enabled, run `go test -race -count=1 ./internal/orders` from `backend` while the disposable database is up. Unit tests and mocked importer tests run without PostgreSQL.
 
 ## Attribution and limitations
 
-Game metadata and artwork are attributed to [IGDB](https://www.igdb.com/). Artwork depends on CDN availability, with local CSS fallbacks. Keyframe is a demo marketplace with a read-only product catalog, session-backed accounts, and a browser-local cart with live price and stock quotes. Quotes do not reserve inventory. Checkout, payments, orders, and key redemption are unavailable. Email validation checks syntax only. Account verification and recovery are unavailable.
+Game metadata and artwork are attributed to [IGDB](https://www.igdb.com/). Artwork depends on CDN availability, with local CSS fallbacks. Keyframe is a demo marketplace with a read-only product catalog, session-backed accounts, and a browser-local cart with live price and stock quotes. Quotes do not reserve inventory. Checkout and order history are available through the protected API with simulated payment. Storefront checkout, real payments, and external key redemption are unavailable. Email validation checks syntax only. Account verification and recovery are unavailable.
 
 ## AI conversation logs for submission
 

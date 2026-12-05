@@ -16,22 +16,24 @@ import (
 )
 
 const (
-	maxLines     = 50
-	maxQuantity  = 10
-	maxOfferID   = 1<<53 - 1
+	MaxLines     = 50
+	MaxQuantity  = 10
+	MaxOfferID   = 1<<53 - 1
 	maxBodyBytes = 8 << 10
 )
 
-type selection struct {
+type Selection struct {
 	OfferID  int64
 	Quantity int
 }
 
-type lookupOffers func(context.Context, []int64) (map[int64]offer, error)
+type lookupOffers func(context.Context, []int64) (map[int64]Offer, error)
 
 // Mount registers the public, read-only quote endpoint.
 func Mount(router chi.Router, pool *pgxpool.Pool) {
-	router.Post("/cart/quote", quoteHandler(store{pool}.offers))
+	router.Post("/cart/quote", quoteHandler(func(ctx context.Context, ids []int64) (map[int64]Offer, error) {
+		return LookupOffers(ctx, pool, ids)
+	}))
 }
 
 func quoteHandler(lookup lookupOffers) http.HandlerFunc {
@@ -57,7 +59,7 @@ func quoteHandler(lookup lookupOffers) http.HandlerFunc {
 		for _, item := range selections {
 			ids = append(ids, item.OfferID)
 		}
-		var offers map[int64]offer
+		var offers map[int64]Offer
 		if len(ids) > 0 {
 			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 			defer cancel()
@@ -67,16 +69,16 @@ func quoteHandler(lookup lookupOffers) http.HandlerFunc {
 				return
 			}
 		}
-		httpjson.Write(w, http.StatusOK, makeQuote(selections, offers))
+		httpjson.Write(w, http.StatusOK, MakeQuote(selections, offers))
 	}
 }
 
 var errInvalidQuote = errors.New("invalid cart quote")
 
-func decodeSelections(body io.Reader) ([]selection, error) {
+func decodeSelections(body io.Reader) ([]Selection, error) {
 	decoder := json.NewDecoder(body)
 	var items []json.RawMessage
-	if err := decodeObject(decoder, map[string]any{"items": &items}); err != nil {
+	if err := httpjson.DecodeObject(decoder, map[string]any{"items": &items}); err != nil {
 		return nil, err
 	}
 	if _, err := decoder.Token(); err != io.EOF {
@@ -85,57 +87,24 @@ func decodeSelections(body io.Reader) ([]selection, error) {
 		}
 		return nil, errInvalidQuote
 	}
-	if items == nil || len(items) > maxLines {
+	if items == nil || len(items) > MaxLines {
 		return nil, errInvalidQuote
 	}
 
-	selections := make([]selection, 0, len(items))
+	selections := make([]Selection, 0, len(items))
 	seen := make(map[int64]bool, len(items))
 	for _, raw := range items {
-		var item selection
-		if err := decodeObject(json.NewDecoder(bytes.NewReader(raw)), map[string]any{
+		var item Selection
+		if err := httpjson.DecodeObject(json.NewDecoder(bytes.NewReader(raw)), map[string]any{
 			"offerId": &item.OfferID, "quantity": &item.Quantity,
 		}); err != nil {
 			return nil, err
 		}
-		if item.OfferID < 1 || item.OfferID > maxOfferID || item.Quantity < 1 || item.Quantity > maxQuantity || seen[item.OfferID] {
+		if item.OfferID < 1 || item.OfferID > MaxOfferID || item.Quantity < 1 || item.Quantity > MaxQuantity || seen[item.OfferID] {
 			return nil, errInvalidQuote
 		}
 		seen[item.OfferID] = true
 		selections = append(selections, item)
 	}
 	return selections, nil
-}
-
-// decodeObject requires exactly the named fields and rejects duplicate JSON members.
-func decodeObject(decoder *json.Decoder, fields map[string]any) error {
-	token, err := decoder.Token()
-	if err != nil {
-		return err
-	}
-	if token != json.Delim('{') {
-		return errInvalidQuote
-	}
-	for decoder.More() {
-		key, err := decoder.Token()
-		if err != nil {
-			return err
-		}
-		name, ok := key.(string)
-		if !ok || fields[name] == nil {
-			return errInvalidQuote
-		}
-		if err := decoder.Decode(fields[name]); err != nil {
-			return err
-		}
-		delete(fields, name)
-	}
-	token, err = decoder.Token()
-	if err != nil {
-		return err
-	}
-	if token != json.Delim('}') || len(fields) != 0 {
-		return errInvalidQuote
-	}
-	return nil
 }
