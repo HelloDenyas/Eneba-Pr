@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/HelloDenyas/Eneba-Pr/backend/internal/httpjson"
 	"github.com/jackc/pgx/v5"
@@ -19,6 +20,8 @@ type Auth struct {
 	origin        string
 	cookieName    string
 	secure        bool
+	renderIngress bool
+	nextCleanup   atomic.Int64
 	dummyHash     string
 	hashSlots     chan struct{}
 	registerLimit *rateLimiter
@@ -26,7 +29,7 @@ type Auth struct {
 }
 
 // New configures auth for a single browser-facing origin.
-func New(pool *pgxpool.Pool, origin, cookieSecure string) (*Auth, error) {
+func New(pool *pgxpool.Pool, origin, cookieSecure string, renderIngress bool) (*Auth, error) {
 	if origin == "" {
 		origin = "http://127.0.0.1:5173"
 	}
@@ -68,7 +71,7 @@ func New(pool *pgxpool.Pool, origin, cookieSecure string) (*Auth, error) {
 	}
 	return &Auth{
 		pool: pool, origin: parsed.Scheme + "://" + host, cookieName: cookieName, secure: secure,
-		dummyHash: dummyHash, hashSlots: make(chan struct{}, 4),
+		renderIngress: renderIngress, dummyHash: dummyHash, hashSlots: make(chan struct{}, 4),
 		registerLimit: newRateLimiter(5, 4096), loginLimit: newRateLimiter(10, 4096),
 	}, nil
 }

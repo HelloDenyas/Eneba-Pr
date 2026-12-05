@@ -43,7 +43,7 @@ func (a *Auth) Mount(router chi.Router) {
 }
 
 func (a *Auth) register(w http.ResponseWriter, r *http.Request) {
-	if !allowAttempt(w, r, a.registerLimit) {
+	if !a.allowAttempt(w, r, a.registerLimit) {
 		return
 	}
 	input := readCredentials(w, r)
@@ -99,12 +99,13 @@ RETURNING id, email
 		return
 	}
 
+	a.cleanExpiredSessions(r.Context())
 	a.setCookie(w, issued.token, issued.expiresAt, int(sessionLifetime/time.Second))
 	httpjson.Write(w, http.StatusCreated, user)
 }
 
 func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
-	if !allowAttempt(w, r, a.loginLimit) {
+	if !a.allowAttempt(w, r, a.loginLimit) {
 		return
 	}
 	input := readCredentials(w, r)
@@ -158,6 +159,7 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	a.cleanExpiredSessions(r.Context())
 	a.setCookie(w, issued.token, issued.expiresAt, int(sessionLifetime/time.Second))
 	httpjson.Write(w, http.StatusOK, user)
 }
@@ -222,8 +224,8 @@ func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	return nil, false
 }
 
-func allowAttempt(w http.ResponseWriter, r *http.Request, limiter *rateLimiter) bool {
-	if delay := limiter.take(peerAddress(r.RemoteAddr), time.Now()); delay > 0 {
+func (a *Auth) allowAttempt(w http.ResponseWriter, r *http.Request, limiter *rateLimiter) bool {
+	if delay := limiter.take(a.clientAddress(r), time.Now()); delay > 0 {
 		seconds := int((delay + time.Second - 1) / time.Second)
 		w.Header().Set("Retry-After", strconv.Itoa(seconds))
 		httpjson.Error(w, http.StatusTooManyRequests, "too many authentication attempts")

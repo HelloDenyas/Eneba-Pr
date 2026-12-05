@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"log"
 	"net/http"
 	"time"
 
@@ -86,4 +87,29 @@ FROM sessions AS s JOIN users AS u ON u.id = s.user_id
 WHERE s.token_hash = $1 AND s.expires_at > now()
 `, hash[:]).Scan(&user.ID, &user.Email)
 	return user, err
+}
+
+// Cleanup piggybacks on successful authentication instead of waking an idle database.
+func (a *Auth) cleanExpiredSessions(ctx context.Context) {
+	now := time.Now()
+	next := a.nextCleanup.Load()
+	if now.Unix() < next || !a.nextCleanup.CompareAndSwap(next, now.Add(time.Hour).Unix()) {
+		return
+	}
+	cleanup, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+
+	tag, err := a.pool.Exec(cleanup, `
+DELETE FROM sessions WHERE token_hash IN (
+    SELECT token_hash FROM sessions WHERE expires_at <= now()
+    ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED
+)
+`)
+	if err != nil {
+		log.Print("expired session cleanup failed")
+		return
+	}
+	if tag.RowsAffected() > 0 {
+		log.Printf("expired sessions removed count=%d", tag.RowsAffected())
+	}
 }

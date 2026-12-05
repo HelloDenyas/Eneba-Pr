@@ -58,7 +58,7 @@ func setup(t *testing.T) fixture {
 			}
 		}
 	})
-	service, err := auth.New(pool, testOrigin, "false")
+	service, err := auth.New(pool, testOrigin, "false", false)
 	if err != nil {
 		t.Fatal(err)
 	}

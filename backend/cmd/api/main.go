@@ -3,7 +3,8 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
+	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/HelloDenyas/Eneba-Pr/backend/internal/catalog"
 	"github.com/HelloDenyas/Eneba-Pr/backend/internal/health"
 	"github.com/HelloDenyas/Eneba-Pr/backend/internal/homepage"
+	"github.com/HelloDenyas/Eneba-Pr/backend/internal/httpjson"
 	"github.com/HelloDenyas/Eneba-Pr/backend/internal/orders"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -30,28 +32,38 @@ func main() {
 func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-
-	databaseURL := os.Getenv("DATABASE_URL")
-	if databaseURL == "" {
-		return errors.New("DATABASE_URL is required")
-	}
-	addr := os.Getenv("API_ADDR")
-	if addr == "" {
-		addr = "127.0.0.1:8080"
-	}
-
-	pool, err := pgxpool.New(ctx, databaseURL)
+	cfg, err := loadConfig(os.Getenv)
 	if err != nil {
-		return errors.New("invalid database configuration")
+		return err
+	}
+
+	var assets fs.FS
+	var index []byte
+	if cfg.staticDir != "" {
+		assets = os.DirFS(cfg.staticDir)
+		index, err = fs.ReadFile(assets, "index.html")
+		if err != nil || len(index) == 0 {
+			return errors.New("could not load the compiled storefront index")
+		}
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg.pool)
+	if err != nil {
+		return errors.New("could not initialize the database pool")
 	}
 	defer pool.Close()
 
-	authService, err := auth.New(pool, os.Getenv("AUTH_ORIGIN"), os.Getenv("AUTH_COOKIE_SECURE"))
+	authService, err := auth.New(pool, cfg.origin, cfg.cookieSecure, cfg.render)
 	if err != nil {
 		return err
 	}
 
 	router := chi.NewRouter()
+	router.NotFound(func(w http.ResponseWriter, _ *http.Request) {
+		httpjson.Error(w, http.StatusNotFound, "endpoint not found")
+	})
+	router.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
+		httpjson.Error(w, http.StatusMethodNotAllowed, "method not allowed")
+	})
 	router.Route("/api", func(api chi.Router) {
 		api.Get("/health", health.Check(pool))
 		catalog.Mount(api, pool)
@@ -62,27 +74,33 @@ func run() error {
 	})
 
 	server := &http.Server{
-		Addr:              addr,
-		Handler:           router,
-		ReadHeaderTimeout: 5 * time.Second,
+		Addr: cfg.addr, Handler: webHandler(router, assets, index, cfg.production),
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second,
+		IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10,
+		// Application logging omits arbitrary panic values and request metadata.
+		ErrorLog: log.New(io.Discard, "", 0),
 	}
 	serverErrors := make(chan error, 1)
 	go func() {
-		log.Printf("API listening on %s", addr)
+		log.Printf("server listening address=%s storefront=%t production=%t", cfg.addr, assets != nil, cfg.production)
 		serverErrors <- server.ListenAndServe()
 	}()
-
 	select {
 	case err := <-serverErrors:
-		return fmt.Errorf("serve API: %w", err)
+		if !errors.Is(err, http.ErrServerClosed) {
+			return errors.New("could not serve HTTP")
+		}
+		return nil
 	case <-ctx.Done():
 		stop()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		log.Print("server draining")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := server.Shutdown(shutdownCtx); err != nil {
 			_ = server.Close()
-			return fmt.Errorf("shut down API: %w", err)
+			return errors.New("server shutdown exceeded its deadline")
 		}
+		log.Print("server stopped")
 		return nil
 	}
 }

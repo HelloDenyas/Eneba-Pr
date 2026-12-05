@@ -1,0 +1,25 @@
+# Allow only the files needed by the two build stages.
+**
+!Dockerfile
+!frontend/
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/tsconfig.json
+!frontend/vite.config.ts
+!frontend/src/
+!frontend/src/**
+!backend/
+!backend/go.mod
+!backend/go.sum
+!backend/cmd/
+!backend/cmd/api/
+!backend/cmd/api/*.go
+!backend/internal/
+!backend/internal/**
+**/*_test.go
+**/*.test.*
+**/.*
+**/*.pem
+**/*.key
+**/*.pfx

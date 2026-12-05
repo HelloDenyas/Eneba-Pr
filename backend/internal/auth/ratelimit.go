@@ -1,7 +1,9 @@
 package auth
 
 import (
+	"net/http"
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 )
@@ -59,9 +61,37 @@ func peerAddress(remoteAddr string) string {
 	if err != nil {
 		return "unknown"
 	}
-	ip := peer.Addr().Unmap().WithZone("")
+	return rateAddress(peer.Addr().Unmap().WithZone(""))
+}
+
+func rateAddress(ip netip.Addr) string {
 	if ip.Is6() {
 		return netip.PrefixFrom(ip, 64).Masked().String()
 	}
 	return ip.String()
+}
+
+// Render's public Free service port only receives external requests via its edge.
+// Use matching Cloudflare visitor headers only on that explicitly enabled service,
+// and never choose a position from the caller-influenced X-Forwarded-For chain.
+func (a *Auth) clientAddress(r *http.Request) string {
+	if !a.renderIngress {
+		return peerAddress(r.RemoteAddr)
+	}
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil || !peer.Addr().Unmap().IsPrivate() || r.Host != strings.TrimPrefix(a.origin, "https://") {
+		return "render-unverified"
+	}
+	visitor := r.Header.Values("True-Client-IP")
+	connecting := r.Header.Values("CF-Connecting-IP")
+	if len(visitor) != 1 || len(connecting) != 1 {
+		return "render-unverified"
+	}
+	ip, err := netip.ParseAddr(visitor[0])
+	confirmed, verifyErr := netip.ParseAddr(connecting[0])
+	if err != nil || verifyErr != nil || ip.Zone() != "" || confirmed.Zone() != "" ||
+		!ip.Unmap().IsGlobalUnicast() || ip.Unmap().IsPrivate() || ip.Unmap() != confirmed.Unmap() {
+		return "render-unverified"
+	}
+	return rateAddress(ip.Unmap())
 }

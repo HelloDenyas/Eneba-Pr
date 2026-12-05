@@ -6,7 +6,7 @@ import { authLink } from './navigation'
 import { useAuth } from './session'
 
 export function ProtectedRoute() {
-  const { session } = useAuth()
+  const { session, checkingAccount } = useAuth()
   const { pathname, search, hash } = useLocation()
 
   if (session.isError) {
@@ -17,7 +17,7 @@ export function ProtectedRoute() {
       </div>
     )
   }
-  if (session.isPending) return <div className="page-shell auth-page"><Loading label="Checking your session…" /></div>
+  if (session.isPending || checkingAccount) return <div className="page-shell auth-page"><Loading label="Checking your session…" /></div>
   if (!session.data) return <Navigate to={authLink('/login', pathname + search + hash)} replace />
   return <Outlet />
 }
