@@ -76,9 +76,16 @@ export type AuthUser = { id: number; email: string }
 export type Credentials = { email: string; password: string }
 
 export class ApiError extends Error {
-  constructor(public readonly status: number, message: string, public readonly retryAfterSeconds?: number, public readonly body?: unknown) {
+  readonly status: number
+  readonly retryAfterSeconds?: number
+  readonly body?: unknown
+
+  constructor(status: number, message: string, retryAfterSeconds?: number, body?: unknown) {
     super(message)
     this.name = 'ApiError'
+    this.status = status
+    this.retryAfterSeconds = retryAfterSeconds
+    this.body = body
   }
 }
 
@@ -108,6 +115,8 @@ function submitCredentials(path: string, credentials: Credentials) {
   })
 }
 
+const checkoutTimeoutMs = 25_000
+
 export const api = {
   banners: (signal: AbortSignal) => request<Banner[]>('/homepage/banners', { signal }),
   bestSellers: (signal: AbortSignal) => request<ProductSummary[]>('/homepage/best-sellers', { signal }),
@@ -121,10 +130,17 @@ export const api = {
   cartQuote: (items: QuoteSelection[], signal: AbortSignal) => request<CartQuote>('/cart/quote', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items }), signal,
   }),
-  checkout: (body: string, key: string, ownerId: number) => request<Pick<OrderDetail, 'id'>>('/checkout', {
-    method: 'POST', body,
-    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, 'X-Expected-Account-ID': String(ownerId) },
-  }),
+  checkout: (body: string, key: string, ownerId: number) => {
+    const signal = AbortSignal.timeout(checkoutTimeoutMs)
+    return request<Pick<OrderDetail, 'id'>>('/checkout', {
+      method: 'POST', body, signal,
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, 'X-Expected-Account-ID': String(ownerId) },
+    }).catch((error: unknown) => {
+      // Body readers may report a generic abort or an incomplete HTTP error.
+      signal.throwIfAborted()
+      throw error
+    })
+  },
   orders: (page: number, ownerId: number, signal: AbortSignal) => request<OrderPage>('/orders?page=' + page, {
     signal, headers: { 'X-Expected-Account-ID': String(ownerId) },
   }),

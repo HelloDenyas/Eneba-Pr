@@ -105,7 +105,9 @@ export function CheckoutPage() {
             setMessage('Your session changed. Sign in with the original account to recover this purchase.')
             void session.refetch()
           } else {
-            setMessage('The purchase outcome is uncertain. Retry the saved purchase to check its outcome without placing it twice.')
+            setMessage(error instanceof DOMException && error.name === 'TimeoutError'
+              ? 'Checkout timed out. Retry the saved purchase to check its outcome without placing it twice.'
+              : 'The purchase outcome is uncertain. Retry the saved purchase to check its outcome without placing it twice.')
           }
         }
       })

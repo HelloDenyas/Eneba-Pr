@@ -29,7 +29,7 @@ func TestAuthPostgres(t *testing.T) {
 	t.Cleanup(pool.Close)
 
 	const origin = "http://127.0.0.1:5173"
-	auth, err := New(pool, origin, "false")
+	auth, err := New(pool, origin, "false", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,4 +208,55 @@ func cookieRequest(cookie *http.Cookie) *http.Request {
 	request := httptest.NewRequest(http.MethodGet, "/protected", nil)
 	request.AddCookie(cookie)
 	return request
+}
+
+func TestExpiredSessionCleanupPostgres(t *testing.T) {
+	dsn := os.Getenv("AUTH_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set AUTH_TEST_DATABASE_URL to a disposable database with migrations applied")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal("invalid authentication test database configuration")
+	}
+	defer pool.Close()
+	email := "cleanup-" + strconv.FormatInt(time.Now().UnixNano(), 10) + "@example.test"
+	var userID int64
+	if err := pool.QueryRow(ctx, "INSERT INTO users (email, password_hash) VALUES ($1,'unused') RETURNING id", email).Scan(&userID); err != nil {
+		t.Fatal("could not create fixture user")
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if _, err := pool.Exec(cleanup, "DELETE FROM users WHERE id=$1", userID); err != nil {
+			t.Error("could not clean up fixture user")
+		}
+	}()
+	if _, err := pool.Exec(ctx, `
+INSERT INTO sessions(token_hash,user_id,created_at,expires_at)
+SELECT sha256(convert_to($1 || n::text,'UTF8')), $2,
+       now()-interval '10 days',
+       CASE WHEN n <= 501 THEN now()-interval '2 days' ELSE now()+interval '1 day' END
+FROM generate_series(1,502) AS n
+`, email, userID); err != nil {
+		t.Fatal("could not create fixture sessions")
+	}
+
+	service := &Auth{pool: pool}
+	check := func(wantExpired int) {
+		t.Helper()
+		var expired, active int
+		if err := pool.QueryRow(ctx, "SELECT count(*) FILTER (WHERE expires_at <= now()), count(*) FILTER (WHERE expires_at > now()) FROM sessions WHERE user_id=$1", userID).Scan(&expired, &active); err != nil || expired != wantExpired || active != 1 {
+			t.Fatalf("got %d expired and %d active sessions", expired, active)
+		}
+	}
+	service.cleanExpiredSessions(ctx)
+	check(1)
+	service.cleanExpiredSessions(ctx)
+	check(1)
+	service.nextCleanup.Store(0)
+	service.cleanExpiredSessions(ctx)
+	check(0)
 }

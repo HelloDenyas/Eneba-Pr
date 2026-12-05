@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UseQueryResult } from '@tanstack/react-query'
-import { createContext, useContext, useEffect, useRef } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ApiError, api } from '../../lib/api'
 import type { AuthUser, Credentials } from '../../lib/api'
@@ -13,6 +13,7 @@ const accountKey = ['account'] as const
 type AuthContextValue = {
   session: UseQueryResult<AuthUser | null>
   busy: boolean
+  checkingAccount: boolean
   signIn: (mode: 'login' | 'register', credentials: Credentials) => Promise<void>
   signOut: () => Promise<void>
 }
@@ -25,6 +26,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const locked = useRef(false)
   const refreshAfterMutation = useRef(false)
   const channel = useRef<BroadcastChannel | null>(null)
+  const [checkingRemote, setCheckingRemote] = useState(false)
+  const remoteCheck = useRef(0)
   const previousAccount = useRef<number | null | undefined>(undefined)
 
   const mutation = useMutation({
@@ -91,6 +94,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     async function receive(event: MessageEvent<unknown>) {
       if (event.data !== sessionNotice) return
+      const check = ++remoteCheck.current
+      setCheckingRemote(true)
+      client.removeQueries({ queryKey: accountKey })
       // An in-flight check may have used the cookie from before this change.
       await client.cancelQueries({ queryKey: sessionKey, exact: true })
       if (channel.current !== tabChannel) return
@@ -99,6 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return
       }
       await refetch()
+      if (remoteCheck.current === check) setCheckingRemote(false)
     }
 
     tabChannel.addEventListener('message', receive)
@@ -122,7 +129,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       mutation.reset()
       if (refreshAfterMutation.current) {
         refreshAfterMutation.current = false
+        const check = remoteCheck.current
         await refetch()
+        if (remoteCheck.current === check) setCheckingRemote(false)
       }
     }
   }
@@ -131,6 +140,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider value={{
       session,
       busy: mutation.isPending,
+      checkingAccount: mutation.isPending || checkingRemote,
       signIn: (mode, credentials) => changeSession(() => api[mode](credentials)),
       signOut: () => changeSession(async () => { await api.logout(); return null }),
     }}>

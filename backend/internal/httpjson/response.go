@@ -13,7 +13,7 @@ func QueryError(w http.ResponseWriter, err error, feature string) {
 		Error(w, http.StatusGatewayTimeout, feature+" query timed out")
 		return
 	}
-	log.Printf("%s query: %v", feature, err)
+	log.Printf("database query failed feature=%s", feature)
 	Error(w, http.StatusInternalServerError, feature+" request failed")
 }
 

@@ -66,7 +66,7 @@ func TestPasswordValidationAndHashing(t *testing.T) {
 }
 
 func TestCookieAndOriginConfiguration(t *testing.T) {
-	auth, err := New(nil, "https://KEYFRAME.example:443", "")
+	auth, err := New(nil, "https://KEYFRAME.example:443", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestCookieAndOriginConfiguration(t *testing.T) {
 		{"https://example.test:99999", "true"},
 		{"http://127.0.0.1:5173", "maybe"},
 	} {
-		if _, err := New(nil, input.origin, input.secure); err == nil {
+		if _, err := New(nil, input.origin, input.secure, false); err == nil {
 			t.Errorf("accepted invalid auth configuration for %s", input.origin)
 		}
 	}
@@ -135,7 +135,7 @@ func TestSameOrigin(t *testing.T) {
 }
 
 func TestAuthRequestLimits(t *testing.T) {
-	auth, err := New(nil, "http://127.0.0.1:5173", "false")
+	auth, err := New(nil, "http://127.0.0.1:5173", "false", false)
 	if err != nil {
 		t.Fatal(err)
 	}
