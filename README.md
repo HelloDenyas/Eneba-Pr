@@ -132,6 +132,22 @@ Invoke-RestMethod "$api/homepage/best-sellers"
 Invoke-RestMethod "$api/homepage/deals"
 ```
 
+## Shopping cart
+
+Adding an offer from a product page opens a confirmation modal with the updated item count. **Continue shopping** closes it and keeps you on the product page. **View cart** opens the full cart. The close button and Escape also dismiss the modal and return focus to the add button.
+
+The header cart icon opens a mini-cart with live prices, quantity controls, and a link to `/cart`. The mini-cart fetches quotes only while open, and price increases must be accepted on the full cart page. Checkout stays disabled. Each seller offer is a separate line. The cart stores offer IDs, quantities and comparison prices in this browser and survives reloads, sign-in and sign-out. Cart edits sync across same-origin tabs through local storage. It refreshes live prices and stock when opened, changed, or focused and every 15 seconds while visible. You can also refresh it manually.
+
+A lower price applies automatically with a notice. A higher price requires explicit acceptance, and unavailable or insufficient stock keeps the cart from becoming ready. The order summary shows live EUR totals from the API. Checkout is unavailable in this demo. A future checkout backend must independently verify accepted prices and stock inside the purchase transaction.
+
+`POST /api/cart/quote` is available to guests. Send `Content-Type: application/json` and an `items` array with up to 50 distinct positive offer IDs and quantities from 1 to 10. The body limit is 8 KiB. Duplicate fields, unknown fields, and trailing data are rejected. An empty array returns an empty quote.
+
+```json
+{"items":[{"offerId":12,"quantity":2},{"offerId":18,"quantity":1}]}
+```
+
+The response preserves the request order and gives each line its current product, seller, unit price, available quantity and line total when available. `offer_not_found` returns a null offer and `insufficient_stock` includes the current offer. Both issues have null line totals and set `canCheckout` to false. `totalCents` sums complete, fulfillable lines in integer EUR cents. The quote does not reserve stock or expose keys.
+
 ## Storefront authentication
 
 With PostgreSQL migrated and both dev servers running, open `http://127.0.0.1:5173` or the exact origin configured in `AUTH_ORIGIN`. The storefront proxies `/api` through Vite. Register at `/register` or sign in at `/login`. The header links to `/account` and offers sign-out after authentication. Opening `/account` while signed out takes you to sign-in and returns you to the protected page after success.
@@ -183,6 +199,7 @@ Run the build and Go tests from the repository root. The importer tests mock Twi
 ```powershell
 Push-Location frontend
 npm.cmd run build
+node --experimental-strip-types --test tests/cart-model.test.mjs
 Pop-Location
 
 Push-Location backend
@@ -193,7 +210,7 @@ Pop-Location
 
 ### PostgreSQL integration tests
 
-Run the following from the repository root in a fresh PowerShell tab. The disposable Compose project gets its own database volume and a randomly assigned host port. The catalog and homepage tests use the fictional test seed and temporarily allocate fixture keys to verify live pricing. Authentication tests create test users and sessions. Importer tests use mocked HTTP responses.
+Run the following from the repository root in a fresh PowerShell tab. The disposable Compose project gets its own database volume and a randomly assigned host port. The catalog and homepage tests use the fictional test seed and temporarily allocate fixture keys to verify live pricing. Cart tests create temporary offers and exercise live prices and stock. Authentication tests create test users and sessions. Importer tests use mocked HTTP responses.
 
 ```powershell
 $testCompose = @('--env-file', '.env.example', '--project-name', ('eneba-catalog-api-test-' + [Guid]::NewGuid().ToString('N').Substring(0, 10)))
@@ -214,22 +231,23 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the database port' }
     $env:CATALOG_TEST_DATABASE_URL = $testUrl.Replace('db:5432', $address.Trim())
     $env:AUTH_TEST_DATABASE_URL = $env:CATALOG_TEST_DATABASE_URL
+    $env:CART_TEST_DATABASE_URL = $env:CATALOG_TEST_DATABASE_URL
     Push-Location backend
     try {
         go test -p 1 -count=1 ./...
         if ($LASTEXITCODE -ne 0) { throw 'Go tests failed' }
     } finally { Pop-Location }
 } finally {
-    Remove-Item Env:CATALOG_TEST_DATABASE_URL, Env:AUTH_TEST_DATABASE_URL -ErrorAction SilentlyContinue
+    Remove-Item Env:CATALOG_TEST_DATABASE_URL, Env:AUTH_TEST_DATABASE_URL, Env:CART_TEST_DATABASE_URL -ErrorAction SilentlyContinue
     docker compose @testCompose down --volumes
 }
 ```
 
-The catalog and homepage integration tests require `CATALOG_TEST_DATABASE_URL`, and the authentication integration tests require `AUTH_TEST_DATABASE_URL`. Unit tests and mocked importer tests run without PostgreSQL.
+The catalog and homepage integration tests require `CATALOG_TEST_DATABASE_URL`, the authentication integration tests require `AUTH_TEST_DATABASE_URL`, and the cart integration tests require `CART_TEST_DATABASE_URL`. Unit tests and mocked importer tests run without PostgreSQL.
 
 ## Attribution and limitations
 
-Game metadata and artwork are attributed to [IGDB](https://www.igdb.com/). Artwork depends on CDN availability, with local CSS fallbacks. Keyframe is a demo marketplace with a read-only product catalog and session-backed storefront accounts. Cart, checkout, and key redemption are outside the current scope. Email validation checks syntax only, and account verification and recovery are outside the current scope.
+Game metadata and artwork are attributed to [IGDB](https://www.igdb.com/). Artwork depends on CDN availability, with local CSS fallbacks. Keyframe is a demo marketplace with a read-only product catalog, session-backed accounts, and a browser-local cart with live price and stock quotes. Quotes do not reserve inventory. Checkout, payments, orders, and key redemption are unavailable. Email validation checks syntax only. Account verification and recovery are unavailable.
 
 ## AI conversation logs for submission
 

@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
 import type { FormEvent } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
+import { CartConfirmation } from '../features/cart/CartConfirmation'
+import { MiniCart } from '../features/cart/MiniCart'
 import { AccountNav } from '../features/auth/AccountNav'
 
 function Brand() {
@@ -49,6 +51,7 @@ export function Layout() {
             <NavLink to="/store">Store</NavLink>
           </nav>
           <AccountNav />
+          <MiniCart />
         </div>
       </header>
       <main id="main-content" tabIndex={-1} className="site-main">
@@ -67,6 +70,7 @@ export function Layout() {
           </div>
         </div>
       </footer>
+      <CartConfirmation />
     </div>
   )
 }
