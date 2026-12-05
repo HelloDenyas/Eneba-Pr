@@ -136,9 +136,9 @@ Invoke-RestMethod "$api/homepage/deals"
 
 Adding an offer from a product page opens a confirmation modal with the updated item count. **Continue shopping** closes it and keeps you on the product page. **View cart** opens the full cart. The close button and Escape also dismiss the modal and return focus to the add button.
 
-The header cart icon opens a mini-cart with live prices, quantity controls, and a link to `/cart`. The mini-cart fetches quotes only while open, and price increases must be accepted on the full cart page. Checkout stays disabled. Each seller offer is a separate line. The cart stores offer IDs, quantities and comparison prices in this browser and survives reloads, sign-in and sign-out. Cart edits sync across same-origin tabs through local storage. It refreshes live prices and stock when opened, changed, or focused and every 15 seconds while visible. You can also refresh it manually.
+The header cart icon opens a mini-cart with live prices, quantity controls, and a link to `/cart`. The mini-cart fetches quotes only while open, and price increases must be accepted on the full cart page. Checkout becomes available when the current quote confirms stock and all unit prices are accepted. Each seller offer is a separate line. The cart stores offer IDs, quantities and comparison prices in this browser and survives reloads, sign-in and sign-out. Cart edits sync across same-origin tabs through local storage. It refreshes live prices and stock when opened, changed, or focused and every 15 seconds while visible. You can also refresh it manually.
 
-A lower price applies automatically with a notice. A higher price requires explicit acceptance, and unavailable or insufficient stock keeps the cart from becoming ready. The order summary shows live EUR totals from the API. Checkout is unavailable in this demo. A future checkout backend must independently verify accepted prices and stock inside the purchase transaction.
+A lower price applies automatically with a notice. A higher price requires explicit acceptance, and unavailable or insufficient stock keeps the cart from becoming ready. The order summary shows live EUR totals from the API. Checkout uses simulated payment and does not ask for payment information. The checkout backend independently verifies accepted prices and stock inside the purchase transaction.
 
 `POST /api/cart/quote` is available to guests. Send `Content-Type: application/json` and an `items` array with up to 50 distinct positive offer IDs and quantities from 1 to 10. The body limit is 8 KiB. Duplicate fields, unknown fields, and trailing data are rejected. An empty array returns an empty quote.
 
@@ -192,9 +192,17 @@ try {
 
 The rate limiter allows five registration attempts and ten login attempts per TCP peer in 15 minutes. IPv6 peers share a window per /64. Counters are process-local, and forwarded client IP headers are ignored. Clients behind a reverse proxy may share the proxy's limit. Expired sessions are rejected immediately and have no scheduled cleanup yet.
 
+## Storefront checkout
+
+Open **Checkout** from the cart or mini-cart. If you need to sign in or register, the storefront keeps your cart and returns you to checkout. Checkout rechecks prices and stock before you can confirm a simulated purchase. Price increases still require acceptance on the full cart. Review any changes before confirming again.
+
+If the response is interrupted, choose **Recover purchase** from the cart, mini-cart, or account page. Recovery is available even when the cart is empty or its live quote has changed. **Retry saved purchase** sends the original selections and idempotency key. A single shared record in local storage survives reloads and is cleared across tabs when the outcome is resolved. Sign in with the account that started the purchase. If the API reports that the key was used for different selections, the saved record stays blocked and directs the owner to review order history. Checkout requires a secure context with Web Locks and writable browser storage. A saved cart receipt prevents the same order from removing its quantities twice, including after reloads or recovery in another tab.
+
+Successful purchases open the order detail page. Use **My orders** on the account page to return to past purchases. The order detail offers reveal and copy controls for non-redeemable demo keys. The storefront keeps key codes out of browser storage.
+
 ## Checkout and orders API
 
-Checkout, history, and order detail require a session cookie. Checkout also requires an `Origin` header matching `AUTH_ORIGIN`. The current storefront does not call these endpoints.
+Checkout, history, and order detail require a session cookie. Checkout also requires an `Origin` header matching `AUTH_ORIGIN`. The storefront sends an optional `X-Expected-Account-ID` header so the API can reject a request if another tab changed the signed-in account.
 
 | Endpoint | Success |
 | --- | --- |
@@ -219,7 +227,7 @@ Run the build and Go tests from the repository root. The importer tests mock Twi
 ```powershell
 Push-Location frontend
 npm.cmd run build
-node --experimental-strip-types --test tests/cart-model.test.mjs
+node --experimental-strip-types --test tests/*.test.mjs
 Pop-Location
 
 Push-Location backend
@@ -275,7 +283,7 @@ The catalog and homepage integration tests require `CATALOG_TEST_DATABASE_URL`, 
 
 ## Attribution and limitations
 
-Game metadata and artwork are attributed to [IGDB](https://www.igdb.com/). Artwork depends on CDN availability, with local CSS fallbacks. Keyframe is a demo marketplace with a read-only product catalog, session-backed accounts, and a browser-local cart with live price and stock quotes. Quotes do not reserve inventory. Checkout and order history are available through the protected API with simulated payment. Storefront checkout, real payments, and external key redemption are unavailable. Email validation checks syntax only. Account verification and recovery are unavailable.
+Game metadata and artwork are attributed to [IGDB](https://www.igdb.com/). Artwork depends on CDN availability, with local CSS fallbacks. Keyframe is a demo marketplace with a read-only product catalog, session-backed accounts, and a browser-local cart with live price and stock quotes. Quotes do not reserve inventory. Checkout and order history are available in the storefront with simulated payment. Real payments and external key redemption are unavailable. Email validation checks syntax only. Account verification and recovery are unavailable.
 
 ## AI conversation logs for submission
 

@@ -2,13 +2,17 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { ErrorState, Loading } from '../../components/Status'
 import { formatPrice } from '../../lib/format'
+import { recoveryPath, useRecovery } from '../orders/recovery'
 import { CartIcon } from './controls'
+import { cartIsReady } from './model'
 import { CartLine } from './CartLine'
 import { useCart } from './state'
 import { useCartQuote } from './useCartQuote'
 
 function MiniCartPanel({ id, dismiss, viewCart }: { id: string; dismiss: () => void; viewCart: () => void }) {
   const { items, lines, live, quote, query } = useCartQuote()
+  const { attempt } = useRecovery()
+  const ready = live && quote && cartIsReady(items, quote)
   const heading = useRef<HTMLHeadingElement>(null)
   const title = useId()
 
@@ -43,7 +47,9 @@ function MiniCartPanel({ id, dismiss, viewCart }: { id: string; dismiss: () => v
         </dl>
         <div className="mini-cart-actions">
           <Link className="button button-primary" to="/cart" onClick={viewCart}>View cart</Link>
-          <button className="button button-outline" type="button" disabled>Checkout</button>
+          {attempt ? <Link className="button button-outline" to={recoveryPath} onClick={viewCart}>Recover purchase</Link> :
+            ready ? <Link className="button button-outline" to="/checkout" onClick={viewCart}>Checkout</Link> :
+            <button className="button button-outline" type="button" disabled>Checkout</button>}
         </div>
       </div>
     </section>

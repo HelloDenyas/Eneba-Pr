@@ -12,6 +12,8 @@ import { AccountPage, ProtectedRoute } from './features/auth/ProtectedRoute'
 import { AuthProvider } from './features/auth/session'
 import { CartPage } from './features/cart/CartPage'
 import { CartProvider } from './features/cart/state'
+import { CheckoutPage } from './features/orders/CheckoutPage'
+import { OrderPage, OrdersPage } from './features/orders/OrdersPage'
 import { ApiError } from './lib/api'
 import './index.css'
 
@@ -39,6 +41,9 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="register" element={<AuthPage key="register" mode="register" />} />
                 <Route element={<ProtectedRoute />}>
                   <Route path="account" element={<AccountPage />} />
+                  <Route path="checkout" element={<CheckoutPage />} />
+                  <Route path="orders" element={<OrdersPage />} />
+                  <Route path="orders/:id" element={<OrderPage />} />
                 </Route>
                 <Route path="*" element={<NotFound />} />
               </Route>

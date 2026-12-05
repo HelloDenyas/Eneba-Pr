@@ -167,9 +167,19 @@ func (f fixture) count(t *testing.T, want int, sql string, args ...any) {
 func TestCheckoutPostgres(t *testing.T) {
 	f := setup(t)
 	user, owner := f.buyer(t, "owner")
-	_, other := f.buyer(t, "other")
+	otherID, other := f.buyer(t, "other")
 
 	t.Run("validation authorization and CSRF", func(t *testing.T) {
+		req := httptest.NewRequest("POST", "/api/checkout", strings.NewReader(`{"items":[]}`))
+		req.Header.Set("Origin", testOrigin)
+		req.Header.Set("X-Expected-Account-ID", fmt.Sprint(otherID))
+		req.AddCookie(owner)
+		rejected := httptest.NewRecorder()
+		f.router.ServeHTTP(rejected, req)
+		expectStatus(t, rejected, 403)
+		if decodeResponse[map[string]string](t, rejected)["code"] != "account_changed" {
+			t.Fatal("expected account precondition failure")
+		}
 		expectStatus(t, f.checkout(nil, "anonymous", item(1, 1, 1)), 401)
 		expectStatus(t, f.send("GET", "/orders", "", "", "", nil), 401)
 		expectStatus(t, f.send("GET", "/orders/1", "", "", "", nil), 401)
