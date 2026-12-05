@@ -114,6 +114,7 @@ export const api = {
   deals: (signal: AbortSignal) => request<ProductSummary[]>('/homepage/deals', { signal }),
   products: (search: string, signal: AbortSignal) =>
     request<ProductPage>(search ? '/products?' + search : '/products', { signal }),
+  popularSearches: (signal: AbortSignal) => request<string[]>('/products/popular-searches', { signal }),
   filters: (signal: AbortSignal) => request<ProductFilters>('/products/filters', { signal }),
   product: (slug: string, signal: AbortSignal) =>
     request<ProductDetail>('/products/' + encodeURIComponent(slug), { signal }),

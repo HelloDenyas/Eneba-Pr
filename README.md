@@ -132,11 +132,17 @@ Invoke-RestMethod "$api/homepage/best-sellers"
 Invoke-RestMethod "$api/homepage/deals"
 ```
 
+## Storefront discovery
+
+Featured banners link to their featured games. The arrows and selectors change banners independently. Product cards offer **View deals**, which opens the seller offers section, and **Add to cart**, which validates the displayed seller offer and desired quantity with a live quote before adding. A higher price requires review before adding, and an unavailable offer is never replaced automatically.
+
+Focusing the empty header search shows up to eight distinct titles ranked by PostgreSQL at `GET /api/products/popular-searches`. The live dropdown waits about 250 ms before querying the same catalog search used by the store. It shows matching titles and product variants. Use the arrow keys to select, Enter to open, or Escape to dismiss. Catalog ranking favors exact, prefix, and substring matches before fuzzy matches. The fuzzy fallback combines trigram title and word scores to handle misspellings.
+
 ## Shopping cart
 
 Adding an offer from a product page opens a confirmation modal with the updated item count. **Continue shopping** closes it and keeps you on the product page. **View cart** opens the full cart. The close button and Escape also dismiss the modal and return focus to the add button.
 
-The header cart icon opens a mini-cart with live prices, quantity controls, and a link to `/cart`. The mini-cart fetches quotes only while open, and price increases must be accepted on the full cart page. Checkout becomes available when the current quote confirms stock and all unit prices are accepted. Each seller offer is a separate line. The cart stores offer IDs, quantities and comparison prices in this browser and survives reloads, sign-in and sign-out. Cart edits sync across same-origin tabs through local storage. It refreshes live prices and stock when opened, changed, or focused and every 15 seconds while visible. You can also refresh it manually.
+The header cart icon opens a mini-cart with live prices, quantity controls, and a link to `/cart`. The mini-cart fetches quotes only while open, and price increases must be accepted on the full cart page. Checkout becomes available when the current quote confirms stock and all unit prices are accepted. Each seller offer is a separate line. The cart stores offer IDs, quantities and comparison prices in this browser and survives reloads, sign-in and sign-out. Cart edits sync across same-origin tabs through local storage. Live prices and stock refresh on open, cart changes, window focus, and every 15 seconds while visible. If a quote fails, use **Try again**.
 
 A lower price applies automatically with a notice. A higher price requires explicit acceptance, and unavailable or insufficient stock keeps the cart from becoming ready. The order summary shows live EUR totals from the API. Checkout uses simulated payment and does not ask for payment information. The checkout backend independently verifies accepted prices and stock inside the purchase transaction.
 

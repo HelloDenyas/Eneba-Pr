@@ -16,6 +16,7 @@ type repository interface {
 	list(context.Context, listOptions) (productPage, error)
 	get(context.Context, string) (productDetail, error)
 	filters(context.Context) (productFilters, error)
+	popularSearches(context.Context) ([]string, error)
 }
 
 // Mount registers the catalog routes on the API router.
@@ -50,6 +51,17 @@ func mount(router chi.Router, repo repository) {
 			return
 		}
 		httpjson.Write(w, http.StatusOK, filters)
+	})
+
+	router.Get("/products/popular-searches", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		titles, err := repo.popularSearches(ctx)
+		if err != nil {
+			httpjson.QueryError(w, err, "catalog")
+			return
+		}
+		httpjson.Write(w, http.StatusOK, titles)
 	})
 
 	router.Get("/products/{slug}", func(w http.ResponseWriter, r *http.Request) {

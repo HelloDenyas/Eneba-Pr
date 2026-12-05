@@ -10,7 +10,7 @@ type CartViewState = CartState & StoredCart & { confirmation: HTMLButtonElement 
 
 type Cart = CartState & {
   confirmation: HTMLButtonElement | null
-  add: (offerId: number, price: number, available: number, trigger: HTMLButtonElement) => void
+  add: (offerId: number, price: number, available: number, trigger: HTMLButtonElement) => Promise<boolean>
   dismissConfirmation: () => void
   setQuantity: (offerId: number, quantity: number) => void
   remove: (offerId: number) => void
@@ -96,11 +96,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   return <CartContext.Provider value={{
     ...cart,
-    add: (offerId, price, available, trigger) => {
-      void updateCart((state) => {
+    add: async (offerId, price, available, trigger) => {
+      let added = false
+      await updateCart((state) => {
         const items = addOffer(state.items, offerId, price, available)
-        return items === state.items ? state : { ...state, items, confirmation: trigger }
+        added = items !== state.items
+        return added ? { ...state, items, confirmation: trigger } : state
       })
+      return added
     },
     dismissConfirmation: () => publish({ ...current.current, confirmation: null }),
     setQuantity: (offerId, quantity) => {

@@ -1,6 +1,6 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
 import { Artwork } from '../../components/Artwork'
 import { Price } from '../../components/ProductCard'
 import { ErrorState, Loading, NotFound } from '../../components/Status'
@@ -29,7 +29,15 @@ function Description({ text }: { text: string }) {
 
 export function ProductPage() {
   const { slug = '' } = useParams()
+  const { hash } = useLocation()
   const query = useQuery({ queryKey: ['catalog', 'product', slug], queryFn: ({ signal }) => api.product(slug, signal) })
+
+  useEffect(() => {
+    if (hash !== '#seller-offers' || !query.data) return
+    const section = document.getElementById('seller-offers')
+    section?.scrollIntoView()
+    section?.focus({ preventScroll: true })
+  }, [hash, query.data?.id])
 
   if (query.error instanceof ApiError && (query.error.status === 404 || query.error.status === 400)) {
     return <NotFound product />
@@ -63,7 +71,7 @@ export function ProductPage() {
           <Description key={product.slug} text={product.description} />
         </div>
       </div>
-      <section className="offers-section" aria-labelledby="seller-offers-heading">
+      <section id="seller-offers" className="offers-section" tabIndex={-1} aria-labelledby="seller-offers-heading">
         <h2 id="seller-offers-heading">Seller offers</h2>
         {product.offers.length ? (
           <ul className="offer-list">

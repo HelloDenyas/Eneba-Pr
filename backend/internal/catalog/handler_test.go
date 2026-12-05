@@ -32,6 +32,10 @@ func (repo testRepository) filters(ctx context.Context) (productFilters, error) 
 	return repo.filtersFunc(ctx)
 }
 
+func (repo testRepository) popularSearches(context.Context) ([]string, error) {
+	return []string{"Neon Harbor"}, nil
+}
+
 func TestListParameters(t *testing.T) {
 	router := chi.NewRouter()
 	mount(router, testRepository{listFunc: func(ctx context.Context, options listOptions) (productPage, error) {
@@ -93,6 +97,9 @@ func TestCatalogDetailsAndFiltersRouting(t *testing.T) {
 		},
 	})
 	request(t, router, "/products/missing", http.StatusNotFound)
+	if got := getJSON[[]string](t, router, "/products/popular-searches"); !reflect.DeepEqual(got, []string{"Neon Harbor"}) {
+		t.Fatal(got)
+	}
 	response := request(t, router, "/products/filters", http.StatusOK)
 	if got := response.Body.String(); got != "{\"platforms\":[],\"regions\":[]}\n" {
 		t.Errorf("unexpected filter JSON: %s", got)

@@ -40,8 +40,6 @@ export function CartPage() {
                     ready ? 'Cart is ready for checkout.' :
                       'Resolve stock issues and accept any price increases to make this cart ready.'}
               </p>
-              <button className="button button-outline" type="button" disabled={query.isFetching}
-                onClick={() => void query.refetch()}>Refresh quote</button>
               {attempt ? <Link className="button button-primary" to={recoveryPath}>Recover purchase</Link> :
                 ready ? <Link className="button button-primary" to="/checkout">Checkout</Link> :
                 <button className="button button-outline" type="button" disabled>Checkout</button>}

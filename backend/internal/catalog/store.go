@@ -50,22 +50,42 @@ func CollectProductSummaries(rows pgx.Rows) ([]ProductSummary, error) {
 	})
 }
 
+// Preserve the existing word match and only extend it when title and token scores agree.
 const matchingProducts = `
-WITH matching AS (
+WITH search AS (
+    SELECT lower($1::text) AS query, regexp_split_to_array(lower($1::text), '[^[:alnum:]]+') AS tokens
+), matching AS (
     SELECT ` + productSummaryColumns + `,
            CASE
                WHEN lower(p.name) = lower($1::text) THEN 0
-               WHEN p.name ILIKE $2 THEN 1
-               ELSE 2
+               WHEN p.name ILIKE $9 THEN 1
+               WHEN p.name ILIKE $2 THEN 2
+               ELSE 3
            END AS match_rank,
-           CASE
-               WHEN char_length($1) >= 3 AND p.name NOT ILIKE $2
-               THEN word_similarity($1, p.name)
-               ELSE 0
-           END AS similarity
-    FROM products AS p
+           coalesce(fuzzy.score + coalesce(words.mean, 0), 0) AS similarity
+    FROM products AS p CROSS JOIN search
 ` + cheapestOfferJoin + `
-    WHERE ($1 = '' OR p.name ILIKE $2 OR (char_length($1) >= 3 AND p.name %> $1))
+    LEFT JOIN LATERAL (
+        SELECT CASE WHEN char_length(search.query) >= 3 AND p.name NOT ILIKE $2
+                    THEN word_similarity(search.query, p.name) END AS word_score,
+               CASE WHEN char_length(search.query) >= 3 AND p.name NOT ILIKE $2
+                    THEN similarity(search.query, p.name) END AS score
+    ) AS fuzzy ON true
+    LEFT JOIN LATERAL (
+        SELECT count(*) AS token_count, min(best.score) AS weakest, avg(best.score) AS mean
+        FROM unnest(search.tokens) AS q(token)
+        CROSS JOIN LATERAL (
+            SELECT coalesce(max(similarity(q.token, title.token)), 0) AS score
+            FROM regexp_split_to_table(lower(p.name), '[^[:alnum:]]+') AS title(token)
+            WHERE title.token <> ''
+        ) AS best
+        WHERE q.token <> '' AND fuzzy.score >= 0.26 AND cardinality(search.tokens) > 1
+    ) AS words ON true
+    WHERE (search.query = '' OR p.name ILIKE $2 OR
+           (fuzzy.word_score IS NOT NULL AND p.name %> $1) OR
+           (cardinality(search.tokens) = 1 AND char_length(search.query) >= 5
+            AND fuzzy.word_score >= 0.45 AND fuzzy.score >= 0.26) OR
+           (words.token_count > 1 AND words.weakest >= 0.25 AND words.mean >= 0.36))
       AND (COALESCE(cardinality($3::text[]), 0) = 0 OR p.platform = ANY($3))
       AND (COALESCE(cardinality($4::text[]), 0) = 0 OR p.region = ANY($4))
       AND ($5::integer IS NULL OR cheapest.price_cents >= $5)
@@ -110,9 +130,10 @@ func (s store) list(ctx context.Context, options listOptions) (productPage, erro
 		" LIMIT $7::integer OFFSET $8::bigint) AS page ON true ORDER BY " + order
 
 	offset := (int64(options.page) - 1) * int64(options.limit)
-	pattern := "%" + likeEscaper.Replace(options.query) + "%"
+	prefix := likeEscaper.Replace(options.query) + "%"
+	pattern := "%" + prefix
 	rows, err := s.pool.Query(ctx, query, options.query, pattern, options.platforms,
-		options.regions, options.minPrice, options.maxPrice, options.limit, offset)
+		options.regions, options.minPrice, options.maxPrice, options.limit, offset, prefix)
 	if err != nil {
 		return productPage{}, err
 	}
@@ -201,4 +222,22 @@ SELECT ARRAY(SELECT DISTINCT platform FROM products ORDER BY platform),
        ARRAY(SELECT DISTINCT region FROM products ORDER BY region)
 `).Scan(&filters.Platforms, &filters.Regions)
 	return filters, err
+}
+
+func (s store) popularSearches(ctx context.Context) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `
+SELECT name
+FROM (
+    SELECT DISTINCT ON (lower(name)) name, popularity_rank, id
+    FROM products
+    WHERE popularity_rank IS NOT NULL
+    ORDER BY lower(name), popularity_rank, id
+) AS ranked
+ORDER BY popularity_rank, id
+LIMIT 8
+`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.AppendRows([]string{}, rows, pgx.RowTo[string])
 }
