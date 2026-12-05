@@ -3,10 +3,10 @@ package cart
 import (
 	"context"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"
 )
 
-type product struct {
+type Product struct {
 	Slug     string `json:"slug"`
 	Name     string `json:"name"`
 	Platform string `json:"platform"`
@@ -14,39 +14,39 @@ type product struct {
 	CoverURL string `json:"coverUrl"`
 }
 
-type seller struct {
+type Seller struct {
 	ID     int64   `json:"id"`
 	Slug   string  `json:"slug"`
 	Name   string  `json:"name"`
 	Rating float64 `json:"rating"`
 }
 
-type offer struct {
-	Product           product `json:"product"`
-	Seller            seller  `json:"seller"`
+type Offer struct {
+	Product           Product `json:"product"`
+	Seller            Seller  `json:"seller"`
 	PriceCents        int32   `json:"priceCents"`
 	AvailableQuantity int64   `json:"availableQuantity"`
 }
 
-type quoteItem struct {
+type QuoteItem struct {
 	OfferID        int64  `json:"offerId"`
 	Quantity       int    `json:"quantity"`
-	Offer          *offer `json:"offer"`
+	Offer          *Offer `json:"offer"`
 	Issue          string `json:"issue,omitempty"`
 	LineTotalCents *int64 `json:"lineTotalCents"`
 }
 
-type quote struct {
-	Items       []quoteItem `json:"items"`
+type Quote struct {
+	Items       []QuoteItem `json:"items"`
 	Currency    string      `json:"currency"`
 	TotalCents  int64       `json:"totalCents"`
 	CanCheckout bool        `json:"canCheckout"`
 }
 
-func makeQuote(items []selection, offers map[int64]offer) quote {
-	result := quote{Items: make([]quoteItem, 0, len(items)), Currency: "EUR", CanCheckout: len(items) > 0}
+func MakeQuote(items []Selection, offers map[int64]Offer) Quote {
+	result := Quote{Items: make([]QuoteItem, 0, len(items)), Currency: "EUR", CanCheckout: len(items) > 0}
 	for _, item := range items {
-		line := quoteItem{OfferID: item.OfferID, Quantity: item.Quantity}
+		line := QuoteItem{OfferID: item.OfferID, Quantity: item.Quantity}
 		current, found := offers[item.OfferID]
 		switch {
 		case !found:
@@ -68,11 +68,14 @@ func makeQuote(items []selection, offers map[int64]offer) quote {
 	return result
 }
 
-type store struct{ pool *pgxpool.Pool }
+type querier interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
 
-func (s store) offers(ctx context.Context, ids []int64) (map[int64]offer, error) {
+// LookupOffers reads current stock and offer data using a pool or a transaction.
+func LookupOffers(ctx context.Context, db querier, ids []int64) (map[int64]Offer, error) {
 	// Count only unallocated keys, using the existing partial offer index.
-	rows, err := s.pool.Query(ctx, `
+	rows, err := db.Query(ctx, `
 SELECT o.id, p.slug, p.name, p.platform, p.region, p.cover_url,
        s.id, s.slug, s.name, s.rating::double precision, o.price_cents,
        (SELECT count(*) FROM digital_keys AS k WHERE k.offer_id = o.id AND k.allocated_at IS NULL)
@@ -86,10 +89,10 @@ WHERE o.id = ANY($1::bigint[])
 	}
 	defer rows.Close()
 
-	result := make(map[int64]offer, len(ids))
+	result := make(map[int64]Offer, len(ids))
 	for rows.Next() {
 		var id int64
-		var o offer
+		var o Offer
 		if err := rows.Scan(&id, &o.Product.Slug, &o.Product.Name, &o.Product.Platform, &o.Product.Region, &o.Product.CoverURL,
 			&o.Seller.ID, &o.Seller.Slug, &o.Seller.Name, &o.Seller.Rating, &o.PriceCents, &o.AvailableQuantity); err != nil {
 			return nil, err
