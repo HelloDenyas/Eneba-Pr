@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -169,6 +170,53 @@ INSERT INTO products (slug, name, platform, region, description, cover_url) VALU
 		empty := getJSON[productDetail](t, router, productsPath+"/catalog-api-test-exact")
 		if empty.Offers == nil || len(empty.Offers) != 0 || empty.CheapestOffer != nil || empty.InStock {
 			t.Fatalf("unexpected detail for product with no offers: %+v", empty)
+		}
+	})
+
+	t.Run("multi-word and single-word search regressions", func(t *testing.T) {
+		titles := []string{"Stardew Valley", "Elden Ring", "Cyberpunk 2077", "Red Dead Redemption 2", "The Witcher 3: Wild Hunt", "Stardew Valley Soundtrack", "Ring of Ruin"}
+		for i, title := range titles {
+			_, err := pool.Exec(ctx, "INSERT INTO products (slug, name, platform, region, description, cover_url) VALUES ($1, $2, 'catalog-typo-test', 'QA', '', '')", fmt.Sprintf("catalog-typo-%d", i), title)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Cleanup(func() {
+			if _, err := pool.Exec(ctx, "DELETE FROM products WHERE platform='catalog-typo-test'"); err != nil {
+				t.Error(err)
+			}
+		})
+		cases := map[string]string{
+			"strdew vlley": titles[0], "stardw valley": titles[0], "elden rng": titles[1],
+			"cyberpnk": titles[2], "red ded redemtion": titles[3], "witcher": titles[4],
+			"stard": titles[0], "xyzqwerty": "",
+		}
+		for _, name := range titles[:5] {
+			cases[name] = name
+		}
+		for query, want := range cases {
+			page := getJSON[productPage](t, router, productsPath+"?platform=catalog-typo-test&q="+url.QueryEscape(query))
+			if want == "" {
+				if page.Total != 0 {
+					t.Errorf("%q matched %v", query, page.Products)
+				}
+			} else if len(page.Products) == 0 || page.Products[0].Name != want {
+				t.Errorf("%q should rank %q first, got %v", query, want, page.Products)
+			}
+		}
+	})
+	t.Run("popular searches rank distinct games", func(t *testing.T) {
+		titles := getJSON[[]string](t, router, productsPath+"/popular-searches")
+		if len(titles) != 8 || titles[0] != "Astral Cartographers" {
+			t.Fatalf("unexpected popular searches: %v", titles)
+		}
+		seen := map[string]bool{}
+		for _, title := range titles {
+			name := strings.ToLower(title)
+			if seen[name] {
+				t.Fatalf("duplicate popular title %q", title)
+			}
+			seen[name] = true
 		}
 	})
 

@@ -33,10 +33,11 @@ function Featured({ banners }: { banners: Banner[] }) {
     <section className="hero" data-banner={banner.slug} aria-label="Featured games">
       <Artwork key={banner.id + banner.imageUrl} source={banner.imageUrl} title={banner.title} variant="banner" eager />
       <div className="hero-copy">
-        <p className="hero-label">Featured game</p>
-        <h1>{banner.title}</h1>
-        {banner.subtitle && <p className="hero-description">{banner.subtitle}</p>}
-        <Link className="button button-primary" to={'/products/' + encodeURIComponent(banner.targetProductSlug)}>View game</Link>
+        <Link className="hero-target" to={'/products/' + encodeURIComponent(banner.targetProductSlug)}>
+          <p className="hero-label">Featured game</p>
+          <h1>{banner.title}</h1>
+          {banner.subtitle && <p className="hero-description">{banner.subtitle}</p>}
+        </Link>
         {banners.length > 1 && (
           <div className="hero-selector" role="group" aria-label="Select a featured game">
             {banners.map((item) => (
