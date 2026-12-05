@@ -62,3 +62,37 @@ export function cartIsReady(items: CartItem[], quote: CartQuote): boolean {
       !line.issue && line.offer?.priceCents === item.acceptedPriceCents
   })
 }
+
+export type StoredCart = { items: CartItem[]; appliedOrders: number[] }
+
+export function readStoredCart(raw: string | null): StoredCart {
+  try {
+    const value = JSON.parse(raw ?? '[]')
+    if (Array.isArray(value)) return { items: parseCart(raw), appliedOrders: [] }
+    const items = parseCart(JSON.stringify(value?.items))
+    const appliedOrders: number[] = Array.isArray(value?.appliedOrders)
+      ? [...new Set<number>(value.appliedOrders.filter((id: number) => Number.isSafeInteger(id) && id > 0))] : []
+    return { items, appliedOrders }
+  } catch {
+    return { items: [], appliedOrders: [] }
+  }
+}
+
+export function reconcilePurchase(cart: StoredCart, orderId: number, purchased: CartItem[]): StoredCart {
+  if (cart.appliedOrders.includes(orderId)) return cart
+  const quantities = new Map(purchased.map(({ offerId, quantity }) => [offerId, quantity]))
+  const items = cart.items.flatMap((item) => {
+    const purchasedQuantity = quantities.get(item.offerId)
+    if (!purchasedQuantity) return [item]
+    const quantity = item.quantity - purchasedQuantity
+    return quantity > 0 ? [{ ...item, quantity }] : []
+  })
+  return { items, appliedOrders: [...cart.appliedOrders, orderId] }
+}
+
+export function sameCart(a: CartItem[], b: CartItem[]): boolean {
+  return a.length === b.length && a.every((item, index) => {
+    const other = b[index]
+    return item.offerId === other.offerId && item.quantity === other.quantity && item.acceptedPriceCents === other.acceptedPriceCents
+  })
+}

@@ -1,12 +1,14 @@
 import { Link } from 'react-router'
 import { ErrorState, Loading } from '../../components/Status'
 import { formatPrice } from '../../lib/format'
+import { recoveryPath, useRecovery } from '../orders/recovery'
 import { CartLine } from './CartLine'
 import { cartIsReady } from './model'
 import { useCartQuote } from './useCartQuote'
 
 export function CartPage() {
   const { items, lines, live, quote, query } = useCartQuote()
+  const { attempt } = useRecovery()
   const ready = live && quote && cartIsReady(items, quote)
 
   return (
@@ -15,7 +17,8 @@ export function CartPage() {
       {items.length === 0 ? (
         <div className="notice notice--large">
           <p>Your cart is empty.</p>
-          <Link className="button button-primary" to="/store">Browse games</Link>
+          {attempt && <Link className="button button-primary" to={recoveryPath}>Recover purchase</Link>}
+          <Link className={attempt ? 'button button-outline' : 'button button-primary'} to="/store">Browse games</Link>
         </div>
       ) : (
         <>
@@ -39,7 +42,9 @@ export function CartPage() {
               </p>
               <button className="button button-outline" type="button" disabled={query.isFetching}
                 onClick={() => void query.refetch()}>Refresh quote</button>
-              <p className="cart-demo">Checkout is unavailable in this demo.</p>
+              {attempt ? <Link className="button button-primary" to={recoveryPath}>Recover purchase</Link> :
+                ready ? <Link className="button button-primary" to="/checkout">Checkout</Link> :
+                <button className="button button-outline" type="button" disabled>Checkout</button>}
             </section>
           </div>
         </>

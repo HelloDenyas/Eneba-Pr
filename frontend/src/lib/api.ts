@@ -52,11 +52,31 @@ export type QuoteItem = QuoteSelection & {
 }
 export type CartQuote = { items: QuoteItem[]; currency: 'EUR'; totalCents: number; canCheckout: boolean }
 
+export type OrderSummary = {
+  id: number
+  createdAt: string
+  currency: 'EUR'
+  totalCents: number
+  paymentStatus: 'simulated_paid'
+}
+export type OrderItem = {
+  id: number
+  offerId: number
+  quantity: number
+  priceCents: number
+  lineTotalCents: number
+  product: NonNullable<QuoteItem['offer']>['product']
+  seller: SellerOffer['seller']
+  keys: string[]
+}
+export type OrderDetail = OrderSummary & { items: OrderItem[] }
+export type OrderPage = { orders: OrderSummary[]; page: number; limit: number; hasMore: boolean }
+
 export type AuthUser = { id: number; email: string }
 export type Credentials = { email: string; password: string }
 
 export class ApiError extends Error {
-  constructor(public readonly status: number, message: string, public readonly retryAfterSeconds?: number) {
+  constructor(public readonly status: number, message: string, public readonly retryAfterSeconds?: number, public readonly body?: unknown) {
     super(message)
     this.name = 'ApiError'
   }
@@ -74,7 +94,7 @@ async function request(path: string, { emptyResponse, ...options }: RequestOptio
     const body = await response.json().catch(() => null)
     const header = response.headers.get('Retry-After')
     const retryAfter = header && /^\d+$/.test(header) ? Number(header) : undefined
-    throw new ApiError(response.status, typeof body?.error === 'string' ? body.error : 'The API is unavailable.', retryAfter)
+    throw new ApiError(response.status, typeof body?.error === 'string' ? body.error : 'The API is unavailable.', retryAfter, body)
   }
   if (response.status === 204 && emptyResponse) return
   return response.json()
@@ -99,6 +119,16 @@ export const api = {
     request<ProductDetail>('/products/' + encodeURIComponent(slug), { signal }),
   cartQuote: (items: QuoteSelection[], signal: AbortSignal) => request<CartQuote>('/cart/quote', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items }), signal,
+  }),
+  checkout: (body: string, key: string, ownerId: number) => request<Pick<OrderDetail, 'id'>>('/checkout', {
+    method: 'POST', body,
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, 'X-Expected-Account-ID': String(ownerId) },
+  }),
+  orders: (page: number, ownerId: number, signal: AbortSignal) => request<OrderPage>('/orders?page=' + page, {
+    signal, headers: { 'X-Expected-Account-ID': String(ownerId) },
+  }),
+  order: (id: string, ownerId: number, signal: AbortSignal) => request<OrderDetail>('/orders/' + encodeURIComponent(id), {
+    signal, headers: { 'X-Expected-Account-ID': String(ownerId) },
   }),
   me: (signal: AbortSignal) => request<AuthUser>('/auth/me', { signal }),
   register: (credentials: Credentials) => submitCredentials('/auth/register', credentials),

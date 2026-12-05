@@ -37,9 +37,25 @@ type purchaseItem struct {
 // Mount registers authenticated checkout and order history routes.
 func Mount(router chi.Router, pool *pgxpool.Pool, service *auth.Auth) {
 	s := store{pool: pool}
-	router.With(service.RequireUser, service.SameOrigin).Post("/checkout", s.checkoutHTTP)
-	router.With(service.RequireUser).Get("/orders", s.listHTTP)
-	router.With(service.RequireUser).Get("/orders/{id}", s.detailHTTP)
+	router.With(service.RequireUser, service.SameOrigin, requireExpectedAccount).Post("/checkout", s.checkoutHTTP)
+	router.With(service.RequireUser, requireExpectedAccount).Get("/orders", s.listHTTP)
+	router.With(service.RequireUser, requireExpectedAccount).Get("/orders/{id}", s.detailHTTP)
+}
+
+// An optional account precondition prevents browser tabs with an older session
+// snapshot from buying or reading orders under a newly signed-in account.
+func requireExpectedAccount(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		values := r.Header.Values("X-Expected-Account-ID")
+		user, _ := auth.UserFromContext(r.Context())
+		if len(values) != 0 && (len(values) != 1 || values[0] != strconv.FormatInt(user.ID, 10)) {
+			httpjson.Write(w, http.StatusForbidden, map[string]string{
+				"error": "the current session belongs to a different account", "code": "account_changed",
+			})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s store) checkoutHTTP(w http.ResponseWriter, r *http.Request) {

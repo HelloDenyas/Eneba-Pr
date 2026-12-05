@@ -1,5 +1,6 @@
-import { Navigate, Outlet, useLocation } from 'react-router'
+import { Link, Navigate, Outlet, useLocation } from 'react-router'
 import { ErrorState, Loading } from '../../components/Status'
+import { recoveryPath, useRecovery } from '../orders/recovery'
 import { authError } from './errors'
 import { authLink } from './navigation'
 import { useAuth } from './session'
@@ -23,6 +24,7 @@ export function ProtectedRoute() {
 
 export function AccountPage() {
   const { session } = useAuth()
+  const { attempt } = useRecovery()
 
   return (
     <section className="page-shell auth-page" aria-labelledby="account-heading">
@@ -32,6 +34,10 @@ export function AccountPage() {
           <dt>Email address</dt>
           <dd>{session.data?.email}</dd>
         </dl>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Link className="button button-outline" to="/orders">My orders</Link>
+          {attempt && <Link className="button button-primary" to={recoveryPath}>Recover purchase</Link>}
+        </div>
       </div>
     </section>
   )

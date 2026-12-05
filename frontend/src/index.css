@@ -351,3 +351,13 @@ button:not(:disabled), select { cursor: pointer; }
 @media (max-width: 44rem) {
   .mini-cart { grid-column: 2; grid-row: 1; }
 }
+
+.checkout-status { display: grid; margin-bottom: 1rem; }
+.checkout-items { display: grid; gap: .75rem; min-width: 0; }
+.checkout-items > h2 { font-size: 1.15rem; font-weight: 700; }
+.checkout-payment { display: grid; gap: .35rem; padding: .8rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--raised); }
+.checkout-confirm:disabled { opacity: .55; cursor: default; }
+.order-list-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--surface); }
+.order-list-row time { display: block; color: var(--muted); font-size: .9rem; }
+.order-key { display: grid; gap: .45rem; margin-top: .55rem; padding: .55rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--raised); overflow-wrap: anywhere; }
+.order-key > div { display: flex; flex-wrap: wrap; gap: .4rem; }
