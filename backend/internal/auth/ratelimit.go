@@ -71,27 +71,25 @@ func rateAddress(ip netip.Addr) string {
 	return ip.String()
 }
 
-// Render's public Free service port only receives external requests via its edge.
-// Use matching Cloudflare visitor headers only on that explicitly enabled service,
-// and never choose a position from the caller-influenced X-Forwarded-For chain.
+// Render Free web services cannot receive private-network requests, and the
+// public listener is behind Cloudflare. Do not enable this mode on another
+// ingress path, where callers could set CF-Connecting-IP themselves.
 func (a *Auth) clientAddress(r *http.Request) string {
 	if !a.renderIngress {
 		return peerAddress(r.RemoteAddr)
 	}
-	peer, err := netip.ParseAddrPort(r.RemoteAddr)
-	if err != nil || !peer.Addr().Unmap().IsPrivate() || r.Host != strings.TrimPrefix(a.origin, "https://") {
-		return "render-unverified"
+	const unverified = "render-unverified"
+	if r.Host != strings.TrimPrefix(a.origin, "https://") {
+		return unverified
 	}
-	visitor := r.Header.Values("True-Client-IP")
 	connecting := r.Header.Values("CF-Connecting-IP")
-	if len(visitor) != 1 || len(connecting) != 1 {
-		return "render-unverified"
+	if len(connecting) != 1 {
+		return unverified
 	}
-	ip, err := netip.ParseAddr(visitor[0])
-	confirmed, verifyErr := netip.ParseAddr(connecting[0])
-	if err != nil || verifyErr != nil || ip.Zone() != "" || confirmed.Zone() != "" ||
-		!ip.Unmap().IsGlobalUnicast() || ip.Unmap().IsPrivate() || ip.Unmap() != confirmed.Unmap() {
-		return "render-unverified"
+	ip, err := netip.ParseAddr(connecting[0])
+	ip = ip.Unmap()
+	if err != nil || ip.Zone() != "" || !ip.IsGlobalUnicast() || ip.IsPrivate() {
+		return unverified
 	}
-	return rateAddress(ip.Unmap())
+	return rateAddress(ip)
 }
