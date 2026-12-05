@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/HelloDenyas/Eneba-Pr/backend/internal/auth"
+	"github.com/HelloDenyas/Eneba-Pr/backend/internal/cart"
 	"github.com/HelloDenyas/Eneba-Pr/backend/internal/catalog"
 	"github.com/HelloDenyas/Eneba-Pr/backend/internal/health"
 	"github.com/HelloDenyas/Eneba-Pr/backend/internal/homepage"
@@ -53,6 +54,7 @@ func run() error {
 	router.Route("/api", func(api chi.Router) {
 		api.Get("/health", health.Check(pool))
 		catalog.Mount(api, pool)
+		cart.Mount(api, pool)
 		homepage.Mount(api, pool)
 		authService.Mount(api)
 	})

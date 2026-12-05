@@ -39,6 +39,19 @@ export type Banner = {
   position: number
 }
 
+export type QuoteSelection = { offerId: number; quantity: number }
+export type QuoteItem = QuoteSelection & {
+  offer: {
+    product: Pick<ProductSummary, 'slug' | 'name' | 'platform' | 'region' | 'coverUrl'>
+    seller: SellerOffer['seller']
+    priceCents: number
+    availableQuantity: number
+  } | null
+  issue?: 'offer_not_found' | 'insufficient_stock'
+  lineTotalCents: number | null
+}
+export type CartQuote = { items: QuoteItem[]; currency: 'EUR'; totalCents: number; canCheckout: boolean }
+
 export type AuthUser = { id: number; email: string }
 export type Credentials = { email: string; password: string }
 
@@ -84,6 +97,9 @@ export const api = {
   filters: (signal: AbortSignal) => request<ProductFilters>('/products/filters', { signal }),
   product: (slug: string, signal: AbortSignal) =>
     request<ProductDetail>('/products/' + encodeURIComponent(slug), { signal }),
+  cartQuote: (items: QuoteSelection[], signal: AbortSignal) => request<CartQuote>('/cart/quote', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items }), signal,
+  }),
   me: (signal: AbortSignal) => request<AuthUser>('/auth/me', { signal }),
   register: (credentials: Credentials) => submitCredentials('/auth/register', credentials),
   login: (credentials: Credentials) => submitCredentials('/auth/login', credentials),

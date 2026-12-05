@@ -5,6 +5,7 @@ import { Artwork } from '../../components/Artwork'
 import { Price } from '../../components/ProductCard'
 import { ErrorState, Loading, NotFound } from '../../components/Status'
 import { ApiError, api } from '../../lib/api'
+import { AddToCart } from '../cart/controls'
 import { platformLabel, regionLabel } from '../../lib/format'
 
 function Description({ text }: { text: string }) {
@@ -40,7 +41,7 @@ export function ProductPage() {
   }
 
   const { data: product } = query
-  const best = product.inStock ? product.cheapestOffer : null
+  const best = product.offers.find((offer) => offer.id === product.cheapestOffer?.id && offer.availableQuantity > 0)
 
   return (
     <div className="page-shell inner-page">
@@ -56,7 +57,7 @@ export function ProductPage() {
             <div><dt>Region</dt><dd>{regionLabel(product.region)}</dd></div>
           </dl>
           <div className="detail-price">
-            {best ? <><span className="price-label">Best available price</span><Price offer={best} /></>
+            {best ? <><span className="price-label">Best available price</span><Price offer={best} /><AddToCart key={best.id} offer={best} best /></>
               : <span className="stock-tag">Sold out</span>}
           </div>
           <Description key={product.slug} text={product.description} />
@@ -76,6 +77,7 @@ export function ProductPage() {
                 <div className="offer-price">
                   {offer.id === best?.id && <span className="best-offer">Best available price</span>}
                   <Price offer={offer} />
+                  <AddToCart offer={offer} />
                 </div>
               </li>
             ))}
